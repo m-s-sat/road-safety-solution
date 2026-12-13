@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 // Hands-free first aid: read a step aloud with the phone's own voice (Web Speech API).
 const VOICE_LANG: Record<string, string> = { en: 'en-IN', te: 'te-IN', hi: 'hi-IN' };
 
@@ -19,4 +21,12 @@ export function speak(text: string, lang = 'en'): void {
   const u = new SpeechSynthesisUtterance(text);
   const want = VOICE_LANG[lang] ?? 'en-IN';
   u.lang = want;
-  const voice = synth.getVoices().find((v) 
+  const voice = synth.getVoices().find((v) => v.lang === want) ?? synth.getVoices().find((v) => v.lang.startsWith(want.slice(0, 2)));
+  if (voice) u.voice = voice;
+  u.rate = 0.95;
+  synth.speak(u);
+}
+
+export function stopSpeaking(): void {
+  if (canSpeak()) window.speechSynthesis.cancel();
+}

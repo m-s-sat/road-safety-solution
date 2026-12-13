@@ -22,8 +22,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${space.variable} ${inter.variable} ${jet.variable}`}>
-      <body>{children}</body>
+    // suppressHydrationWarning on these two tags only: browser extensions (password managers,
+    // grammar and colour-picker tools, dark mode) add attributes to <html> and <body> before
+    // React loads. It does not reach into the page, so real mismatches still show.
+    <html lang="en" className={`${space.variable} ${inter.variable} ${jet.variable}`} suppressHydrationWarning>
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

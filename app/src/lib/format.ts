@@ -27,6 +27,7 @@ export function ago(t: number, now: number): string {
 }
 
 export function clock(t: number): string {
+  if (!t) return '--:--'; // the time is not known yet (server render, before hydration)
   return new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 

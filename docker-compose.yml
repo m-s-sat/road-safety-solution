@@ -2,7 +2,7 @@ services:
   server:
     build: ./server
     env_file:
-      - path: .env
+      - path: server/.env
         required: false
     environment:
       CORS_ORIGINS: http://localhost:3000

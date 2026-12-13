@@ -62,11 +62,13 @@ changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
 
 ```
 .
-├── .env.example              server settings with demo values (copy to .env)
 ├── docker-compose.yml        server + app
+├── render.yaml               Render Blueprint for the server (see "Deploy")
 ├── models/                   model weights, one folder per model (copied into the app on dev/build)
 │   └── ssdlite_mobilenet_v2/ COCO-SSD camera model, 18 MB, with NOTICE.md (source, licence)
 ├── server/                   Python 3.13 · FastAPI · the engine
+│   ├── .env.example          settings for development, demo values (copy to .env)
+│   ├── .env.prod             settings for production (Render), no secrets, committed
 │   ├── goldenhour/
 │   │   ├── engine/           no web code here: plain Python, tested on its own
 │   │   │   ├── graph.py          road graph, Dijkstra, reverse Dijkstra, A*
@@ -88,7 +90,8 @@ changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
 │   │   └── api/              FastAPI routes, WebSocket hub, settings
 │   └── tests/                pytest: structures, concurrency, full flows, API
 └── app/                      Next.js 16 (App Router, TypeScript)
-    ├── .env.example          browser settings with demo values (copy to .env.local)
+    ├── .env.example          settings for development, demo values (copy to .env.local)
+    ├── .env.prod             settings for production (frontend host), no secrets, committed
     └── src/
         ├── app/              pages: / demo control ambulances hospital people cameras planning
         │                     report check alert driver
@@ -132,13 +135,55 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Optional: copy `.env.example` to `.env` and `app/.env.example` to
-`app/.env.local` to change settings. Both run with demo values out of the box.
+Open http://localhost:3000. Optional: copy `server/.env.example` to `server/.env` and
+`app/.env.example` to `app/.env.local` to change settings. Both run with demo values out of the
+box. Each part reads only its own folder's files, whichever folder you start it from.
 
 Or with Docker: `docker compose up --build`.
 
 **Tests:** `cd server` then `.\.venv\Scripts\python -m pytest`. In `app`: `npm test` (vision
 tracker and crash rule), `npm run typecheck` and `npm run build`.
+
+## Deploy (server on Render, app on Vercel)
+
+Each part has two settings files in its own folder: `.env` for development (never committed)
+and `.env.prod` for production (committed, so it holds **no secrets**). A part reads `.env.prod`
+only when the host sets `APP_ENV=production`; anything set in the host's dashboard wins over
+the file, and secrets (SMS gateway password, webhook token) go only in the dashboard.
+
+**1. Server on Render**
+
+1. Push the repository to GitHub.
+2. In `server/.env.prod`, set `CORS_ORIGINS` and `PUBLIC_APP_URL` to the app's address
+   (Vercel gives `https://<project>.vercel.app`; `CORS_ORIGIN_REGEX` also lets that project's
+   preview deploys in). Commit.
+3. Render: **New → Blueprint**, pick the repository. `render.yaml` creates `goldenhour-api`
+   (Python 3.13, root folder `server`, health check `/health`, `APP_ENV=production`).
+4. Check `https://<service>.onrender.com/health` answers `"ok": true`.
+
+The engine keeps every case in memory, so it runs as **one process on one instance**; never
+scale it out. On the free plan it sleeps after 15 minutes with no visits and the first visit
+takes about a minute to wake it, with a fresh simulated world: open it a few minutes before a
+demo.
+
+**2. App on Vercel**
+
+1. In `app/.env.prod`, set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` to the Render address
+   (`https://…` and `wss://…/ws`). Commit.
+2. Vercel: **Add New → Project**, pick the repository, **Root Directory: `app`** (framework
+   Next.js is detected).
+3. Environment variables: add `APP_ENV` = `production`. Nothing else is needed.
+4. Deploy, then open `/demo`. The badge in the top bar turns **Live** once the WebSocket to
+   Render connects.
+
+The camera model is copied from `models/` at build time. If the host's build cannot see that
+folder, the build still succeeds and the camera screen loads the same model from Google.
+
+On https, phones can share real GPS and the camera (they can't over plain http on the Wi-Fi).
+Demo mode stays on in production: "Call 112" never dials.
+
+Check a production build locally: `APP_ENV=production npm run build` in `app` builds with the
+Render address; run `npm run build` again afterwards for local use.
 
 ## Demo script (about 3 minutes)
 
@@ -265,7 +310,7 @@ yet been tested on real footage.
 - **Never call 112, 108 or 1033 while testing.** Demo mode (`NEXT_PUBLIC_DEMO_MODE=true`) shows a
   notice instead of dialling.
 - **SMS goes only to the team's own phones.** The server refuses any number not in
-  `SMS_ALLOWED_NUMBERS`. The demo numbers in `.env.example` are deliberately invalid.
+  `SMS_ALLOWED_NUMBERS`. The demo numbers in `server/.env.example` are deliberately invalid.
 - No real patient data. Blur faces and number plates in any photo or video.
 - Nobody touches a phone while riding or driving: a passenger or attendant taps.
 - Severity and first-aid text come from fixed rules and doctor-checked cards, never from AI.

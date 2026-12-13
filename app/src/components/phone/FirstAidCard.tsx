@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button, Pill } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Lang } from '@/lib/config';
-import { canSpeak, speak, stopSpeaking } from '@/lib/speech';
+import { speak, stopSpeaking, useCanSpeak } from '@/lib/speech';
 import type { FirstAidCard as Card, Severity } from '@/lib/types';
 import s from './phone.module.css';
 
@@ -17,6 +17,7 @@ export function FirstAidCard({ severity, lang }: { severity: Severity; lang: Lan
   const [i, setI] = useState(0);
   const [voice, setVoice] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const speakable = useCanSpeak();
 
   useEffect(() => {
     let stale = false;
@@ -48,7 +49,7 @@ export function FirstAidCard({ severity, lang }: { severity: Severity; lang: Lan
     <section className={s.aid} aria-live="polite">
       <div className={s.aidHead}>
         <strong style={{ fontFamily: 'var(--font-display)' }}>{card.title}</strong>
-        {canSpeak() && (
+        {speakable && (
           <Button size="sm" onClick={() => (voice ? (stopSpeaking(), setVoice(false)) : setVoice(true))}>
             {voice ? '🔊 Reading aloud' : '🔈 Read aloud'}
           </Button>
@@ -69,7 +70,7 @@ export function FirstAidCard({ severity, lang }: { severity: Severity; lang: Lan
         <Button onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0}>
           ← Back
         </Button>
-        <Button onClick={() => speak(step, speakLang)} disabled={!canSpeak()}>
+        <Button onClick={() => speak(step, speakLang)} disabled={!speakable}>
           ↻ Repeat
         </Button>
         <Button variant="danger" onClick={() => setI(Math.min(card.steps.length - 1, i + 1))} disabled={i === card.steps.length - 1}>

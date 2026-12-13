@@ -4,15 +4,27 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { config } from './config';
 import type { LatLon } from './types';
 
-/** Current time in seconds, refreshed every `ms`. Drives countdowns. */
+/**
+ * Current time in seconds, rounded down to `ms` and refreshed every `ms`. Drives countdowns.
+ *
+ * The server and the first (hydrating) browser render both see 0, so the HTML never carries a
+ * time that the browser would disagree with; React re-renders with the real time straight
+ * after hydrating. Screens opened by client navigation get the real time on their first render.
+ */
 export function useNow(ms = 500): number {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() / 1000), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return now;
+  const subscribe = useCallback(
+    (tick: () => void) => {
+      const id = setInterval(tick, ms);
+      return () => clearInterval(id);
+    },
+    [ms],
+  );
+  // rounded, so two reads inside the same window give the same value, as React requires
+  const read = useCallback(() => (Math.floor(Date.now() / ms) * ms) / 1000, [ms]);
+  return useSyncExternalStore(subscribe, read, serverNow);
 }
+
+const serverNow = () => 0;
 
 export interface Geo {
   pos: LatLon;
@@ -89,4 +101,9 @@ export function useDeviceId(): string {
   return id;
 }
 
-/** Remember the latest value without re-run
+/** Remember the latest value without re-running effects. */
+export function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
+}

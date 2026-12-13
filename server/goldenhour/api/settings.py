@@ -1,16 +1,32 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..engine.config import EngineConfig
 
 
-class Settings(BaseSettings):
-    """Read from the environment, then server/.env, then the repo's root .env."""
+SERVER_DIR = Path(__file__).resolve().parents[2]
 
-    model_config = SettingsConfigDict(env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore")
+
+def env_file() -> Path:
+    """server/.env for development, server/.env.prod when the host sets APP_ENV=production.
+
+    The file is found from this module's own path, so it does not matter which folder the
+    server is started from. Real environment variables always win over the file, so a host's
+    dashboard (Render) can override any value and holds the secrets, which never go in a file.
+    """
+    prod = os.environ.get("APP_ENV", "").strip().lower() in ("production", "prod")
+    return SERVER_DIR / (".env.prod" if prod else ".env")
+
+
+class Settings(BaseSettings):
+    """Read from the environment, then server/.env (or server/.env.prod in production)."""
+
+    model_config = SettingsConfigDict(env_file=env_file(), env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "development"
     api_host: str = "0.0.0.0"

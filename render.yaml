@@ -1,0 +1,25 @@
+# Render Blueprint for the GoldenHour API (the FastAPI server in server/).
+# Render: New > Blueprint > pick this repository. It reads this file from the repo root.
+# The app (Next.js in app/) is deployed separately on the frontend host.
+services:
+  - type: web
+    name: goldenhour-api          # gives https://goldenhour-api.onrender.com if the name is free
+    runtime: python
+    rootDir: server
+    plan: free                    # sleeps after 15 min with no visits; the first visit wakes it
+    region: singapore             # nearest Render region to India
+    buildCommand: pip install -r requirements.txt
+    # One process only: the engine keeps every case in memory, so it must not be split
+    # across workers or instances.
+    startCommand: uvicorn goldenhour.api.app:app --host 0.0.0.0 --port $PORT --timeout-graceful-shutdown 3
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # makes the server read server/.env.prod (every other setting lives there)
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      # trust Render's proxy for the real client address and https (uvicorn reads this)
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
