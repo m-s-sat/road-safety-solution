@@ -1,0 +1,24 @@
+services:
+  server:
+    build: ./server
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+
+  app:
+    build:
+      context: ./app
+      # the model weights live in ./models at the project root; the Dockerfile copies them in
+      additional_contexts:
+        models: ./models
+    env_file:
+      - path: app/.env.local
+        required: false
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server

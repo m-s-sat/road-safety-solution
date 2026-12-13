@@ -1,0 +1,26 @@
+# secrets and local config
+.env
+.env.local
+*.env.local
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+server/var/
+
+# node / next
+node_modules/
+app/.next/
+app/out/
+app/next-env.d.ts
+# copied from models/ by app/scripts/sync-models.mjs; edit models/ instead
+app/public/models/
+*.tsbuildinfo
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

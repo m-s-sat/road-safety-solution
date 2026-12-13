@@ -1,0 +1,196 @@
+'use client';
+
+import { useSyncExternalStore } from 'react';
+import { config } from './config';
+import type { Ambulance, Autopilot, Camera, Case, DeadZone, Gate, Hospital, LatLon, LiveMsg, Report, Rules, Snapshot } from './types';
+
+export type ConnStatus = 'connecting' | 'live' | 'offline';
+
+export interface LiveState {
+  status: ConnStatus;
+  ready: boolean;
+  /** server clock minus this device's clock, in seconds */
+  offset: number;
+  sim: boolean;
+  road: Snapshot['road'] | null;
+  kmRange: [number, number] | null;
+  gates: Gate[];
+  deadZones: DeadZone[];
+  cameras: Camera[];
+  rules: Rules | null;
+  autopilot: Autopilot | null;
+  manual: Snapshot['manual'];
+  simPhones: LatLon[];
+  ambulances: Record<string, Ambulance>;
+  hospitals: Record<string, Hospital>;
+  cases: Record<string, Case>;
+  reports: Report[];
+}
+
+const EMPTY: LiveState = {
+  status: 'connecting',
+  ready: false,
+  offset: 0,
+  sim: true,
+  road: null,
+  kmRange: null,
+  gates: [],
+  deadZones: [],
+  cameras: [],
+  rules: null,
+  autopilot: null,
+  manual: { ambulance: 'AMB-12', hospital: 'H-MCH' },
+  simPhones: [],
+  ambulances: {},
+  hospitals: {},
+  cases: {},
+  reports: [],
+};
+
+function byId<T extends { id: string }>(items: T[]): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const it of items) out[it.id] = it;
+  return out;
+}
+
+/**
+ * One WebSocket shared by every component on the page.
+ *
+ * - Messages are buffered and applied once per animation frame, so ten ambulance moves
+ *   in one frame cost one render.
+ * - Every entity carries a version (v); an older update never overwrites a newer one.
+ * - If the socket drops, it reconnects with exponential backoff and jitter (1 s to 30 s)
+ *   and gets a fresh snapshot.
+ */
+class LiveStore {
+  private state: LiveState = EMPTY;
+  private listeners = new Set<() => void>();
+  private ws: WebSocket | null = null;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private queue: LiveMsg[] = [];
+  /** server clock minus ours, measured when a message arrives (not when it is drawn) */
+  private offset = 0;
+  private frame = 0;
+  private users = 0;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.users++ === 0) this.open();
+    return () => {
+      this.listeners.delete(listener);
+      if (--this.users === 0) this.close();
+    };
+  };
+
+  getSnapshot = (): LiveState => this.state;
+  getServerSnapshot = (): LiveState => EMPTY;
+
+  private emit(next: LiveState) {
+    this.state = next;
+    this.listeners.forEach((l) => l());
+  }
+
+  private open() {
+    clearTimeout(this.retryTimer);
+    if (this.state.status !== 'connecting') this.emit({ ...this.state, status: 'connecting' });
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(config.wsUrl);
+    } catch {
+      this.scheduleRetry();
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retries = 0;
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data as string) as LiveMsg;
+        this.offset = msg.now - Date.now() / 1000;
+        this.queue.push(msg);
+      } catch {
+        return;
+      }
+      if (!this.frame) this.frame = requestAnimationFrame(this.flush);
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.emit({ ...this.state, status: 'offline' });
+      if (this.users > 0) this.scheduleRetry();
+    };
+  }
+
+  private close() {
+    clearTimeout(this.retryTimer);
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
+  }
+
+  private scheduleRetry() {
+    const cap = Math.min(30_000, 1000 * 2 ** this.retries++);
+    this.retryTimer = setTimeout(() => this.open(), cap / 2 + Math.random() * (cap / 2));
+  }
+
+  private flush = () => {
+    this.frame = 0;
+    const msgs = this.queue;
+    this.queue = [];
+    if (!msgs.length) return;
+    let s = this.state;
+    let { ambulances, hospitals, cases, reports } = s;
+    // copy each map at most once per frame
+    let ownA = false;
+    let ownH = false;
+    let ownC = false;
+    const offset = this.offset;
+    for (const m of msgs) {
+      switch (m.kind) {
+        case 'snapshot': {
+          const d = m.data;
+          ambulances = byId(d.ambulances);
+          hospitals = byId(d.hospitals);
+          cases = byId(d.cases);
+          reports = d.reports;
+          ownA = ownH = ownC = true;
+          s = { ...s, status: 'live', ready: true, sim: d.sim, road: d.road, kmRange: d.km_range, gates: d.gates, deadZones: d.dead_zones, cameras: d.cameras ?? [], rules: d.rules, autopilot: d.autopilot ?? null, manual: d.manual ?? s.manual, simPhones: d.sim_phones ?? [] };
+          break;
+        }
+        case 'ambulance':
+          if ((ambulances[m.data.id]?.v ?? -1) <= m.data.v) {
+            if (!ownA) (ambulances = { ...ambulances }), (ownA = true);
+            ambulances[m.data.id] = m.data;
+          }
+          break;
+        case 'hospital':
+          if ((hospitals[m.data.id]?.v ?? -1) <= m.data.v) {
+            if (!ownH) (hospitals = { ...hospitals }), (ownH = true);
+            hospitals[m.data.id] = m.data;
+          }
+          break;
+        case 'case':
+          if ((cases[m.data.id]?.v ?? -1) <= m.data.v) {
+            if (!ownC) (cases = { ...cases }), (ownC = true);
+            cases[m.data.id] = m.data;
+          }
+          break;
+        case 'report':
+          reports = [m.data, ...reports].slice(0, 20);
+          break;
+        case 'sim':
+          s = { ...s, autopilot: m.data };
+          break;
+      }
+    }
+    this.emit({ ...s, status: 'live', offset, ambulances, hospitals, cases, reports });
+  };
+}
+
+export const liveStore = new LiveStore();
+
+export function useLive(): LiveState {
+  return useSyncExternalStore(liveStore.subscribe, liveStore.getSnapshot, liveStore.getServerSnapshot);
+}

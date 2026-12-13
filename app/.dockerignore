@@ -1,0 +1,5 @@
+node_modules
+.next
+npm-debug.log
+# a local copy of ../models; the Dockerfile copies the real folder in
+public/models

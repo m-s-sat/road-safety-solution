@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import re
+import time
+from typing import Annotated, Any
+
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
+
+from ..engine import Engine
+from .hub import DROP, Hub
+from .schemas import AutopilotIn, BedsIn, CameraCrashIn, CrashIn, DeviceIn, GoingIn, LiveTestIn, LocationIn, NotesIn, ReplyIn
+from .settings import Settings
+
+router = APIRouter()
+
+
+def get_engine(request: Request) -> Engine:
+    return request.app.state.engine
+
+
+def get_settings_dep(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+EngineDep = Annotated[Engine, Depends(get_engine)]
+
+# Sync handlers run on FastAPI's worker threads, which may block on a shard's answer.
+
+
+@router.get("/health")
+def health(e: EngineDep, request: Request) -> dict[str, Any]:
+    return {**e.stats(), "live_clients": request.app.state.hub.clients}
+
+
+@router.get("/api/state")
+def state(e: EngineDep) -> dict[str, Any]:
+    return e.snapshot()
+
+
+@router.post("/api/cases", status_code=201)
+def report_crash(body: CrashIn, e: EngineDep) -> dict[str, Any]:
+    return e.report_crash(
+        body.lat, body.lon, direction=body.direction, answers=body.answers.model_dump(), source=body.source
+    )
+
+
+@router.get("/api/cases/{case_id}")
+def get_case(case_id: str, e: EngineDep) -> dict[str, Any]:
+    return e.get_case(case_id)
+
+
+@router.post("/api/cases/{case_id}/going")
+def going(case_id: str, body: GoingIn, e: EngineDep) -> dict[str, Any]:
+    """Only people who tap "I'm going" get a route: the server makes none for anyone else."""
+    return e.helper_going(case_id, body.device_id, body.lat, body.lon)
+
+
+@router.post("/api/cases/{case_id}/worse")
+def worse(case_id: str, e: EngineDep) -> dict[str, Any]:
+    return e.worse(case_id)
+
+
+@router.post("/api/cases/{case_id}/onboard")
+def onboard(case_id: str, e: EngineDep) -> dict[str, Any]:
+    return e.onboard(case_id)
+
+
+@router.post("/api/cases/{case_id}/arrived")
+def arrived(case_id: str, e: EngineDep) -> dict[str, Any]:
+    return e.arrived_by_hand(case_id)
+
+
+@router.post("/api/cases/{case_id}/notes")
+def notes(case_id: str, body: NotesIn, e: EngineDep) -> dict[str, Any]:
+    return e.add_notes(case_id, body.notes)
+
+
+@router.post("/api/cases/{case_id}/rebook")
+def rebook(case_id: str, e: EngineDep) -> dict[str, Any]:
+    return e.rebook(case_id)
+
+
+@router.post("/api/ambulances/{aid}/respond")
+def ambulance_respond(aid: str, body: ReplyIn, e: EngineDep) -> dict[str, Any]:
+    if not body.accept and not body.reason:
+        raise HTTPException(422, "Pick a reason to decline: it is reported to the operator")
+    return e.ambulance_reply(aid, body.case_id, body.accept, body.reason)
+
+
+@router.post("/api/ambulances/{aid}/location")
+def ambulance_location(aid: str, body: LocationIn, e: EngineDep) -> dict[str, Any]:
+    return e.ambulance_location(aid, body.lat, body.lon)
+
+
+@router.post("/api/hospitals/{hid}/respond")
+def hospital_respond(hid: str, body: ReplyIn, e: EngineDep) -> dict[str, Any]:
+    if not body.accept and not body.reason:
+        raise HTTPException(422, "Pick a reason for 'We're full': it goes on the hospital's record")
+    return e.hospital_reply(hid, body.case_id, body.accept, body.reason)
+
+
+@router.post("/api/hospitals/{hid}/beds")
+def hospital_beds(hid: str, body: BedsIn, e: EngineDep) -> dict[str, Any]:
+    return e.set_beds(hid, body.free, body.total)
+
+
+@router.get("/api/first-aid")
+def first_aid(
+    e: EngineDep,
+    severity: Annotated[str, Query(pattern="^(critical|serious|minor)$")] = "critical",
+    lang: Annotated[str, Query(max_length=5)] = "en",
+) -> dict[str, Any]:
+    return e.first_aid(severity, lang)
+
+
+@router.get("/api/planning")
+def planning(e: EngineDep, slot: str = "eve") -> dict[str, Any]:
+    return e.planning(slot)
+
+
+@router.post("/api/devices")
+def register_device(body: DeviceIn, e: EngineDep) -> dict[str, Any]:
+    return e.register_device(body.device_id, body.lat, body.lon, body.lang, body.phone)
+
+
+@router.post("/api/sim/crash", status_code=201)
+def simulate_crash(e: EngineDep) -> dict[str, Any]:
+    return e.simulate_crash()
+
+
+@router.get("/api/sim/autopilot")
+def get_autopilot(e: EngineDep) -> dict[str, Any] | None:
+    return e.sim.autopilot.view() if e.sim else None
+
+
+@router.post("/api/sim/autopilot")
+def set_autopilot(body: AutopilotIn, e: EngineDep) -> dict[str, Any]:
+    """Autopilot: a new simulated crash every few seconds, with every role played by the
+    simulator, so the whole story runs by itself."""
+    return e.set_autopilot(body.on, body.every_s, body.speed)
+
+
+@router.post("/api/live-test", status_code=201)
+def live_test(body: LiveTestIn, e: EngineDep) -> dict[str, Any]:
+    """A real case the team plays by hand (driver phone AMB-12, the hospital desk, the alert)."""
+    return e.live_test_case(body.km, body.direction)
+
+
+SMS_LATLON = re.compile(r"\bCRASH\s+(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*([NS])?", re.IGNORECASE)
+SMS_KM = re.compile(r"\bCRASH\s+(?:KM\s*)?(\d{3}(?:\.\d)?)\s*([NS])?\b", re.IGNORECASE)
+
+
+@router.post("/api/cameras/{camera_id}/crash", status_code=201)
+def camera_crash(camera_id: str, body: CameraCrashIn, e: EngineDep) -> dict[str, Any]:
+    """A camera's crash alert, sent only after the operator confirmed it. No video is sent."""
+    return e.camera_crash(camera_id, body.score)
+
+
+@router.post("/api/sms/inbound")
+async def sms_inbound(request: Request, token: str = "") -> dict[str, Any]:
+    """Webhook from the SMS gateway: a report sent by text when there is no data network.
+
+    Accepted texts: "CRASH 16.59480,80.89882 N" (GPS works without a network) or
+    "CRASH 342 N" (km stone and direction). The gateway's payload shape varies by version,
+    so the message text is looked for in a few common places.
+    """
+    settings: Settings = request.app.state.settings
+    if not settings.sms_webhook_token or token != settings.sms_webhook_token:
+        raise HTTPException(403, "Bad webhook token")
+    body = await request.json()
+    payload = body.get("payload", body) if isinstance(body, dict) else {}
+    text = str(payload.get("message") or payload.get("text") or "")
+    e: Engine = request.app.state.engine
+    if m := SMS_LATLON.search(text):
+        lat, lon, side = float(m.group(1)), float(m.group(2)), (m.group(3) or "").upper() or None
+    elif m := SMS_KM.search(text):
+        km, side = float(m.group(1)), (m.group(2) or "N").upper()
+        lo, hi = e.world.km_range
+        if not lo <= km <= hi:
+            return {"ok": False, "reason": f"km must be between {lo} and {hi}"}
+        lat, lon = e.graph.pts[e.graph.node_at_km(km, side)]
+    else:
+        return {"ok": False, "reason": "Send 'CRASH <lat>,<lon> <N|S>' or 'CRASH <km> <N|S>'"}
+    view = await run_in_threadpool(lambda: e.report_crash(lat, lon, direction=side, source="sms"))
+    return {"ok": True, "case_id": view["id"]}
+
+
+@router.websocket("/ws")
+async def live(ws: WebSocket) -> None:
+    hub: Hub = ws.app.state.hub
+    e: Engine = ws.app.state.engine
+    await ws.accept()
+    q = hub.join()
+
+    async def send(stop: anyio.CancelScope) -> None:
+        snap = await run_in_threadpool(e.snapshot)
+        await ws.send_json({"kind": "snapshot", "data": snap, "now": time.time()})
+        while True:
+            msg = await q.get()
+            if msg is DROP:
+                await ws.close(code=1013)
+                break
+            await ws.send_json(msg)
+        stop.cancel()
+
+    async def listen(stop: anyio.CancelScope) -> None:
+        # Clients send nothing, but reading is how a close (or a server shutdown) is noticed.
+        # Without it this handler would wait on the queue forever and block --reload.
+        while (await ws.receive())["type"] != "websocket.disconnect":
+            pass
+        stop.cancel()
+
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(send, tg.cancel_scope)
+            tg.start_soon(listen, tg.cancel_scope)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.leave(q)

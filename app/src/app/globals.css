@@ -1,0 +1,149 @@
+:root {
+  --bg: #0a1020;
+  --bg-2: #0d1528;
+  --panel: #111a2e;
+  --panel-2: #16223b;
+  --line: #22304f;
+  --line-2: #2d3f66;
+  --text: #eaf0fb;
+  --muted: #9aa8c4;
+  --dim: #6b7a99;
+  --amber: #ffb020;
+  --cyan: #2dd4ef;
+  --red: #ff5a6a;
+  --green: #34d399;
+  --violet: #a78bfa;
+  --blue: #6ea8ff;
+  --blue-soft: rgba(110, 168, 255, 0.14);
+  --amber-soft: rgba(255, 176, 32, 0.14);
+  --cyan-soft: rgba(45, 212, 239, 0.13);
+  --red-soft: rgba(255, 90, 106, 0.14);
+  --green-soft: rgba(52, 211, 153, 0.14);
+  --violet-soft: rgba(167, 139, 250, 0.14);
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
+  --font-display: var(--font-space), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jet), ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  background:
+    radial-gradient(1100px 520px at 8% -12%, rgba(45, 212, 239, 0.09), transparent 60%),
+    radial-gradient(900px 480px at 100% -6%, rgba(255, 176, 32, 0.07), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+p {
+  margin: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* role colours: every screen keeps one colour everywhere (menu, headings, map) */
+.tone-brand { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+.tone-amber { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+.tone-blue { --tone: var(--blue); --tone-soft: var(--blue-soft); }
+.tone-cyan { --tone: var(--cyan); --tone-soft: var(--cyan-soft); }
+.tone-green { --tone: var(--green); --tone-soft: var(--green-soft); }
+.tone-red { --tone: var(--red); --tone-soft: var(--red-soft); }
+.tone-violet { --tone: var(--violet); --tone-soft: var(--violet-soft); }
+
+::selection {
+  background: var(--amber-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- custom scrollbar ----------
+   Chrome, Edge and Safari use the ::-webkit-scrollbar rules: a slim rounded thumb that
+   lights up cyan on hover. Firefox has no such selector, so it gets the standard
+   scrollbar-color instead. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #34497a, #22304f) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--cyan), #1b8ea6) padding-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: linear-gradient(180deg, var(--amber), #c7820f) padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #34497a transparent;
+  }
+}

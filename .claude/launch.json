@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "server",
+      "runtimeExecutable": "D:/Projects/road_safety_hackthon/server/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "goldenhour.api.app:app", "--app-dir", "D:/Projects/road_safety_hackthon/server", "--port", "8000"],
+      "cwd": "D:/Projects/road_safety_hackthon/server",
+      "port": 8000
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "npm.cmd",
+      "runtimeArgs": ["--prefix", "D:/Projects/road_safety_hackthon/app", "run", "dev"],
+      "cwd": "D:/Projects/road_safety_hackthon/app",
+      "port": 3000
+    }
+  ]
+}

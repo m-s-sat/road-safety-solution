@@ -1,0 +1,46 @@
+{
+  "_note": "DRAFT. Replace every step with text from a named first-aid guide and have a doctor check it before any real use. Then fill in source and checked_by. Telugu (te) and Hindi (hi) cards must come from the same checked source; until then the app falls back to English and says so.",
+  "source": "[first-aid guide]",
+  "checked_by": null,
+  "cards": {
+    "critical": {
+      "en": {
+        "title": "Critical: act now",
+        "steps": [
+          "Check if they are breathing. Watch the chest for 10 seconds.",
+          "Not breathing? Push hard and fast in the centre of the chest. Keep going until help arrives.",
+          "Heavy bleeding? Press hard on the wound with a cloth. Do not let go.",
+          "Breathing but not responding? Keep the head and neck in line. Leave the helmet on."
+        ]
+      },
+      "te": null,
+      "hi": null
+    },
+    "serious": {
+      "en": {
+        "title": "Serious: stay with them",
+        "steps": [
+          "Keep yourself safe: hazard lights on, stand off the road.",
+          "Heavy bleeding? Press hard on the wound with a cloth. Do not let go.",
+          "Do not pull them out of the vehicle unless there is fire.",
+          "Keep them still and talk to them until the ambulance arrives."
+        ]
+      },
+      "te": null,
+      "hi": null
+    },
+    "minor": {
+      "en": {
+        "title": "Minor: keep them safe",
+        "steps": [
+          "Keep yourself safe: hazard lights on, stand off the road.",
+          "Help them sit somewhere safe, away from traffic.",
+          "Cover cuts with a clean cloth.",
+          "Stay with them until the ambulance arrives."
+        ]
+      },
+      "te": null,
+      "hi": null
+    }
+  }
+}

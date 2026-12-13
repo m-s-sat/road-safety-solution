@@ -1,0 +1,337 @@
+/* Leaflet theme and map markers. Global because Leaflet builds these elements itself. */
+
+.leaflet-container {
+  background: #0b1222;
+  font-family: var(--font-body);
+  outline: none;
+}
+
+.gh-dark-tiles {
+  filter: invert(1) hue-rotate(195deg) brightness(0.92) contrast(0.88) saturate(0.35);
+}
+
+.leaflet-control-attribution {
+  background: rgba(10, 16, 32, 0.75) !important;
+  color: var(--dim) !important;
+  font-size: 10px;
+}
+
+.leaflet-control-attribution a {
+  color: var(--muted) !important;
+}
+
+.leaflet-bar {
+  border: 1px solid var(--line) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--shadow) !important;
+}
+
+.leaflet-bar a {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--line) !important;
+}
+
+.leaflet-bar a:hover {
+  background: var(--panel-2) !important;
+}
+
+.leaflet-tooltip.gh-tip {
+  background: rgba(10, 16, 32, 0.92);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font: 600 11.5px var(--font-body);
+  box-shadow: var(--shadow);
+}
+
+.leaflet-tooltip.gh-tip::before {
+  display: none;
+}
+
+/* zero-size anchor; the visible part is centred on the point */
+.gh-icon {
+  width: 0 !important;
+  height: 0 !important;
+  background: none;
+  border: 0;
+}
+
+.gh-icon > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+
+.gh-move {
+  transition: transform 1s linear;
+}
+
+.leaflet-zoom-anim .gh-move {
+  transition: none;
+}
+
+/* ambulance */
+.gh-amb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 999px;
+  background: #08101f;
+  border: 1.5px solid var(--cyan);
+  color: var(--cyan);
+  font: 700 11px var(--font-mono);
+  white-space: nowrap;
+  box-shadow: 0 0 0 4px rgba(45, 212, 239, 0.12);
+}
+
+.gh-amb svg {
+  width: 14px;
+  height: 14px;
+}
+
+.gh-amb.busy {
+  background: var(--cyan);
+  color: #04131a;
+  box-shadow: 0 0 18px rgba(45, 212, 239, 0.55);
+}
+
+.gh-amb.offered {
+  border-color: var(--amber);
+  color: var(--amber);
+  animation: gh-ping 1.2s ease-out infinite;
+}
+
+.gh-amb.hl {
+  transform: translate(-50%, -50%) scale(1.18);
+}
+
+@keyframes gh-ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 176, 32, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(255, 176, 32, 0);
+  }
+}
+
+/* crash */
+.gh-crash {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 20px rgba(255, 90, 106, 0.8);
+}
+
+.gh-crash::before,
+.gh-crash::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  color: var(--red);
+  animation: gh-ring 1.8s ease-out infinite;
+}
+
+.gh-crash::after {
+  animation-delay: 0.9s;
+}
+
+.gh-crash.serious {
+  background: var(--amber);
+  box-shadow: 0 0 18px rgba(255, 176, 32, 0.7);
+}
+
+.gh-crash.serious::before,
+.gh-crash.serious::after {
+  color: var(--amber);
+}
+
+.gh-crash.minor {
+  background: #c9d3e6;
+  box-shadow: none;
+}
+
+.gh-crash.minor::before,
+.gh-crash.minor::after,
+.gh-crash.done::before,
+.gh-crash.done::after {
+  display: none;
+}
+
+.gh-crash.done {
+  background: var(--dim);
+  border-color: var(--line-2);
+  box-shadow: none;
+  width: 12px;
+  height: 12px;
+}
+
+.gh-crash.sel {
+  width: 24px;
+  height: 24px;
+}
+
+@keyframes gh-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
+/* hospital */
+.gh-hosp {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1.5px solid var(--line-2);
+  color: var(--muted);
+  font: 800 12px var(--font-display);
+}
+
+.gh-hosp.held {
+  background: var(--green);
+  border-color: #b7f5dc;
+  color: #032016;
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.6);
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+}
+
+.gh-hosp.pending {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.gh-hosp.no,
+.gh-hosp.expired {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.gh-hosp.skipped {
+  border-color: var(--red);
+  color: var(--red);
+  background: repeating-linear-gradient(45deg, var(--panel), var(--panel) 4px, rgba(255, 90, 106, 0.25) 4px, rgba(255, 90, 106, 0.25) 6px);
+}
+
+.gh-hosp.released {
+  opacity: 0.55;
+}
+
+/* people and places */
+.gh-helper {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 2.5px solid #0a1020;
+  box-shadow: 0 0 0 2px var(--amber);
+}
+
+/* a real person (live test) gets a white ring, so testers can find themselves */
+.gh-helper.real {
+  box-shadow: 0 0 0 2px #fff, 0 0 14px 2px rgba(255, 255, 255, 0.5);
+}
+
+/* reached the scene */
+.gh-helper.arrived {
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--green), 0 0 12px var(--green);
+}
+
+.gh-you {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px rgba(255, 176, 32, 0.25);
+}
+
+.gh-gate {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gh-gate i {
+  width: 11px;
+  height: 11px;
+  background: var(--violet);
+  transform: rotate(45deg);
+  border: 1.5px solid #ddd6fe;
+}
+
+.gh-gate b {
+  font: 700 10.5px var(--font-mono);
+  color: var(--violet);
+  text-shadow: 0 1px 2px #000;
+}
+
+.gh-post {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px dashed var(--amber);
+}
+
+/* highway camera */
+.gh-cam {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 8px;
+  background: #0b1222;
+  border: 1.5px solid var(--violet);
+  color: var(--violet);
+  font: 700 10.5px var(--font-mono);
+  white-space: nowrap;
+}
+
+.gh-cam svg {
+  width: 14px;
+  height: 14px;
+}
+
+.gh-cam.sel {
+  background: var(--violet);
+  color: #140a2e;
+  box-shadow: 0 0 16px rgba(167, 139, 250, 0.6);
+}
+
+.gh-cam.alert {
+  border-color: var(--red);
+  color: var(--red);
+  animation: gh-ping-red 1.2s ease-out infinite;
+}
+
+.gh-cam.sel.alert {
+  background: var(--red);
+  color: #250006;
+}
+
+@keyframes gh-ping-red {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 90, 106, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(255, 90, 106, 0);
+  }
+}
