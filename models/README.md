@@ -1,6 +1,6 @@
 # Models
 
-Every model GoldenHour uses lives here, one folder per model, with a `NOTICE.md` saying where
+Every model Crash2Care uses lives here, one folder per model, with a `NOTICE.md` saying where
 it came from and under what licence.
 
 | Folder | What it does | Runs in | Trained by |

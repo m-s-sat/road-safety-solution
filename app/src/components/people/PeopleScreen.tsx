@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Kpi, Kpis, PageHead } from '@/components/dash/Dash';
-import d from '@/components/dash/dash.module.css';
+import * as d from '@/components/dash/styles';
 import { Navbar } from '@/components/layout/Navbar';
 import { LiveMap } from '@/components/map/LiveMap';
 import { AlertRing, AmbulanceLayer, CaseLayer, HelperLayer, PhonesLayer, RoadLayer } from '@/components/map/layers';
@@ -10,6 +10,7 @@ import { PhoneFrame } from '@/components/sim/PhoneFrame';
 import { CaseKind, LiveTestButton } from '@/components/sim/SimControls';
 import { Button, Card, Chip, Notice, Pill, Segmented } from '@/components/ui';
 import { api } from '@/lib/api';
+import { cx } from '@/lib/cx';
 import { ago, dist, mmss } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
@@ -90,16 +91,17 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
         </Kpis>
 
         <div className={d.three}>
-          <section className={d.side} aria-label="Crashes">
+          {/* tablets: the two cards side by side across the top; xl: a column of their own */}
+          <section className={cx(d.side, d.threeFirst, 'md:grid-cols-2 xl:grid-cols-1')} aria-label="Crashes">
             <Card title="Open crashes">
               {open.length === 0 ? (
                 <p className="muted" style={{ fontSize: 13 }}>
                   None right now. Start the autopilot or make a crash.
                 </p>
               ) : (
-                <div className={d.list} style={{ maxHeight: 250 }}>
+                <div className={cx(d.list, 'xl:max-h-[250px] xl:overflow-y-auto xl:pr-1')}>
                   {open.map((c) => (
-                    <button key={c.id} type="button" className={`${d.item} tone-amber ${c.id === sel?.id ? d.itemOn : ''}`} onClick={() => setSelId(c.id)}>
+                    <button key={c.id} type="button" className={cx(d.item, 'tone-amber', c.id === sel?.id ? d.itemOn : d.itemOff)} onClick={() => setSelId(c.id)}>
                       <div className={d.itemTop}>
                         <span className={d.itemId}>{c.id}</span>
                         <CaseKind c={c} small />
@@ -219,7 +221,7 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
                       <tr key={`${c.id}-${h.id}`}>
                         <td>
                           <span className="mono">{h.id.slice(0, 8)}</span>{' '}
-                          {h.sim ? <span className={`${d.tag} ${d.tagViolet}`}>SIM</span> : <span className={`${d.tag} ${d.tagGreen}`}>REAL</span>}
+                          {h.sim ? <span className={d.tagViolet}>SIM</span> : <span className={d.tagGreen}>REAL</span>}
                         </td>
                         <td className="mono">{c.id}</td>
                         <td>

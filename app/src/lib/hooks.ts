@@ -107,3 +107,34 @@ export function useLatest<T>(value: T) {
   ref.current = value;
   return ref;
 }
+
+const FLAG_EVENT = 'gh:stored-flag';
+
+/**
+ * An on/off choice kept on this device (localStorage), shared by every tab and embedded screen
+ * of the app. Off on the server and while hydrating, then the stored value, so the HTML never
+ * disagrees with the browser.
+ */
+export function useStoredFlag(key: string): [boolean, (on: boolean) => void] {
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const onStorage = (e: StorageEvent) => e.key === key && changed();
+      window.addEventListener('storage', onStorage); // other tabs and frames
+      window.addEventListener(FLAG_EVENT, changed); // this page
+      return () => {
+        window.removeEventListener('storage', onStorage);
+        window.removeEventListener(FLAG_EVENT, changed);
+      };
+    },
+    [key],
+  );
+  const on = useSyncExternalStore(subscribe, () => localStorage.getItem(key) === '1', () => false);
+  const set = useCallback(
+    (v: boolean) => {
+      localStorage.setItem(key, v ? '1' : '0');
+      window.dispatchEvent(new Event(FLAG_EVENT));
+    },
+    [key],
+  );
+  return [on, set];
+}

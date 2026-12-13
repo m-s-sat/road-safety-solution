@@ -1,0 +1,102 @@
+{
+  // Terminal > Run Task. Each task runs in its own part of the project.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "server: run (auto-reload)",
+      "type": "shell",
+      "command": ".venv/bin/python -m uvicorn goldenhour.api.app:app --reload --port 8000 --timeout-graceful-shutdown 3",
+      "windows": {
+        "command": ".venv\\Scripts\\python -m uvicorn goldenhour.api.app:app --reload --port 8000 --timeout-graceful-shutdown 3"
+      },
+      "options": { "cwd": "${workspaceFolder}/server" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "run", "panel": "dedicated" }
+    },
+    {
+      "label": "server: run for phones on Wi-Fi",
+      "detail": "Listens on the network so team phones can reach it (live tests)",
+      "type": "shell",
+      "command": ".venv/bin/python -m uvicorn goldenhour.api.app:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3",
+      "windows": {
+        "command": ".venv\\Scripts\\python -m uvicorn goldenhour.api.app:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3"
+      },
+      "options": { "cwd": "${workspaceFolder}/server" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "run", "panel": "dedicated" }
+    },
+    {
+      "label": "app: dev",
+      "type": "npm",
+      "script": "dev",
+      "path": "app",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "run", "panel": "dedicated" }
+    },
+    {
+      "label": "run: server + app",
+      "dependsOn": ["server: run (auto-reload)", "app: dev"],
+      "problemMatcher": []
+    },
+    {
+      "label": "server: test",
+      "type": "shell",
+      "command": ".venv/bin/python -m pytest",
+      "windows": { "command": ".venv\\Scripts\\python -m pytest" },
+      "options": { "cwd": "${workspaceFolder}/server" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "app: test",
+      "type": "npm",
+      "script": "test",
+      "path": "app",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "app: typecheck",
+      "type": "npm",
+      "script": "typecheck",
+      "path": "app",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "test: everything",
+      "dependsOn": ["server: test", "app: test", "app: typecheck"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "app: build",
+      "type": "npm",
+      "script": "build",
+      "path": "app",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "app: build with production settings",
+      "detail": "Uses app/.env.prod (the Render address); run app: build afterwards for local use",
+      "type": "npm",
+      "script": "build",
+      "path": "app",
+      "options": { "env": { "APP_ENV": "production" } },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "icons: redraw",
+      "detail": "Regenerates favicon.ico and the PNG icons from the icon shapes (needs Python with Pillow)",
+      "type": "shell",
+      "command": "python scripts/make-icons.py",
+      "options": { "cwd": "${workspaceFolder}/app" },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             unsubscribe()
             eng.stop()
 
-    app = FastAPI(title="GoldenHour API", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Crash2Care API", version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_list,

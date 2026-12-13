@@ -4,9 +4,16 @@ import { useEffect, useState } from 'react';
 import { Button, Pill } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Lang } from '@/lib/config';
+import { cx } from '@/lib/cx';
 import { speak, stopSpeaking, useCanSpeak } from '@/lib/speech';
 import type { FirstAidCard as Card, Severity } from '@/lib/types';
-import s from './phone.module.css';
+import { small, tap, wrapText } from './styles';
+
+/** The step card: red-tinted panel. */
+const aid =
+  'grid gap-3.5 rounded-card border border-red/45 bg-[linear-gradient(160deg,rgba(255,90,106,0.12),var(--panel)_55%)] p-4';
+/** Back / Repeat / Next share three narrow columns on a small phone: tighter sides, wrap if needed. */
+const navBtn = cx(tap, wrapText, 'px-2!');
 
 /**
  * First-aid steps for the severity, one at a time, read aloud. The text comes only from the
@@ -42,45 +49,50 @@ export function FirstAidCard({ severity, lang }: { severity: Severity; lang: Lan
   }, [step, voice, speakLang]);
   useEffect(() => stopSpeaking, []);
 
-  if (error) return <div className={s.aid}>{error}</div>;
-  if (!card || !step) return <div className={s.aid}>Loading first-aid steps…</div>;
+  if (error) return <div className={aid}>{error}</div>;
+  if (!card || !step) return <div className={aid}>Loading first-aid steps…</div>;
 
   return (
-    <section className={s.aid} aria-live="polite">
-      <div className={s.aidHead}>
-        <strong style={{ fontFamily: 'var(--font-display)' }}>{card.title}</strong>
+    <section className={aid} aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="font-display">{card.title}</strong>
         {speakable && (
-          <Button size="sm" onClick={() => (voice ? (stopSpeaking(), setVoice(false)) : setVoice(true))}>
+          <Button size="sm" className={tap} onClick={() => (voice ? (stopSpeaking(), setVoice(false)) : setVoice(true))}>
             {voice ? '🔊 Reading aloud' : '🔈 Read aloud'}
           </Button>
         )}
       </div>
-      <div className={s.dots} aria-hidden>
+      <div className="flex gap-1.5" aria-hidden>
         {card.steps.map((_, k) => (
-          <i key={k} className={k <= i ? s.on : ''} />
+          <i key={k} className={cx('h-1 w-[22px] rounded-[3px]', k <= i ? 'bg-red' : 'bg-line-2')} />
         ))}
       </div>
       <div>
-        <div className={s.stepNum}>
+        <div className="font-mono text-[12px] leading-[normal] font-bold text-muted">
           STEP {i + 1} OF {card.steps.length}
         </div>
-        <p className={s.step}>{step}</p>
+        <p className="min-h-[3.9em] font-display text-[22px] leading-[1.3] font-semibold wrap-break-word">{step}</p>
       </div>
-      <div className={s.aidNav}>
-        <Button onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0}>
+      <div className="grid grid-cols-3 gap-2">
+        <Button className={navBtn} onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0}>
           ← Back
         </Button>
-        <Button onClick={() => speak(step, speakLang)} disabled={!speakable}>
+        <Button className={navBtn} onClick={() => speak(step, speakLang)} disabled={!speakable}>
           ↻ Repeat
         </Button>
-        <Button variant="danger" onClick={() => setI(Math.min(card.steps.length - 1, i + 1))} disabled={i === card.steps.length - 1}>
+        <Button
+          variant="danger"
+          className={navBtn}
+          onClick={() => setI(Math.min(card.steps.length - 1, i + 1))}
+          disabled={i === card.steps.length - 1}
+        >
           Next →
         </Button>
       </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="flex flex-wrap items-center gap-1.5">
         {card.draft && <Pill tone="amber">DRAFT · not yet checked by a doctor</Pill>}
         {card.fallback && <Pill tone="muted">Shown in English: no {lang} card yet</Pill>}
-        {card.source && <span className={s.small}>Source: {card.source}</span>}
+        {card.source && <span className={small}>Source: {card.source}</span>}
       </div>
     </section>
   );

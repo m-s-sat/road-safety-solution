@@ -14,9 +14,31 @@ import type { RuleStage } from '@/lib/vision/crash-rule';
 import { RULE_DEFAULTS } from '@/lib/vision/crash-rule';
 import { loadCocoSsd } from '@/lib/vision/detector';
 import type { Detector } from '@/lib/vision/types';
+import { cx } from '@/lib/cx';
 import { FeedView, type FeedAlert, type FeedKind, type FeedStats } from './FeedView';
-import c from '../control/control.module.css';
-import s from './cameras.module.css';
+
+// page shell (same look on /control, /planning and /cameras)
+// stagger: the page's sections arrive one after another
+const page = 'stagger mx-auto grid max-w-[1480px] grid-cols-1 gap-[18px] px-3.5 pt-4 pb-10 md:px-6 md:pt-[22px] md:pb-12';
+// the video-source switch may not widen the page on a phone: it scrolls inside itself instead
+const head = 'flex flex-wrap items-end justify-between gap-4 [&>[role=radiogroup]]:max-w-full [&>[role=radiogroup]]:overflow-x-auto';
+const kicker = 'mb-1.5 font-mono text-[12px] font-semibold leading-[normal] tracking-[0.08em] uppercase';
+const title = 'text-2xl md:text-[length:clamp(26px,3vw,34px)]';
+
+/* Layout. From 1024 px: feed column | 380 px side column, as before.
+   Below that the two column wrappers turn into display: contents, so every card sits in one
+   grid and can be ordered: feed, alert, crash rule, cameras, log, then the explainer.
+   On tablets the crash rule and camera list share a row; the rest spans both columns. */
+const grid = 'grid grid-cols-1 items-start gap-[18px] md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_380px]';
+const col = 'contents lg:grid lg:min-w-0 lg:grid-cols-1 lg:gap-3.5';
+const wide = 'md:col-span-2 lg:col-span-1';
+
+const toolbar = 'flex flex-wrap items-center justify-between gap-2.5';
+const actions = 'flex flex-wrap items-center gap-2.5';
+const hint = 'text-[13px] leading-normal text-muted';
+const pair = 'grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr]';
+const stage = 'flex items-center gap-2.5 rounded-[10px] border bg-bg-2 px-2.5 py-2 text-[13px]';
+const camBtn = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-card-sm border px-[11px] py-[9px] text-left text-[13.5px]';
 
 const STAGES: { key: RuleStage; label: string }[] = [
   { key: 'watching', label: 'Tracking every vehicle' },
@@ -95,13 +117,11 @@ export function CamerasScreen() {
   return (
     <>
       <Navbar />
-      <main className={c.page}>
-        <header className={c.head}>
+      <main className={page}>
+        <header className={head}>
           <div>
-            <p className={c.kicker} style={{ color: 'var(--violet)' }}>
-              Vision model · frames stay on this computer
-            </p>
-            <h1>Highway cameras</h1>
+            <p className={`${kicker} text-violet`}>Vision model · frames stay on this computer</p>
+            <h1 className={title}>Highway cameras</h1>
           </div>
           <Segmented
             label="Video source"
@@ -119,11 +139,11 @@ export function CamerasScreen() {
           />
         </header>
 
-        <div className={s.grid}>
-          <div className={s.col}>
-            <Card className={s.feedCard}>
-              <div className={s.toolbar}>
-                <div className={s.stats}>
+        <div className={grid}>
+          <div className={col}>
+            <Card className={cx('grid grid-cols-1 gap-3', wide)}>
+              <div className={toolbar}>
+                <div className="flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-[12px] font-semibold leading-[normal] text-muted [&_b]:text-text">
                   <span>
                     <b>{stats?.fps ?? '–'}</b> detections/s
                   </span>
@@ -161,28 +181,28 @@ export function CamerasScreen() {
 
               {kind === 'sim' && (
                 <>
-                  <div className={s.actions}>
+                  <div className={actions}>
                     <Button variant="danger" onClick={() => setStageKey((k) => k + 1)} disabled={Boolean(alert)}>
                       ⚡ Stage a crash
                     </Button>
                     <Button onClick={restart}>↺ Clear the road</Button>
                   </div>
-                  <p className={s.hint}>
+                  <p className={hint}>
                     Simulated feed: the boxes come from the simulator, so this shows the tracker and the crash rule without a camera. Switch to Webcam or Video file
                     to run the real model.
                   </p>
                 </>
               )}
               {kind === 'webcam' && (
-                <p className={s.hint}>
+                <p className={hint}>
                   Demo with toy cars on a table: roll one into the other, then leave both still for {RULE_DEFAULTS.stillS} s. Cars passing each other do not count.
                   Nothing is recorded or uploaded.
                 </p>
               )}
               {kind === 'file' && (
-                <div className={s.actions}>
+                <div className={actions}>
                   <input
-                    className={s.file}
+                    className="max-w-full text-[13px] text-muted file:mr-2.5 file:min-h-10 file:cursor-pointer file:rounded-[10px] file:border file:border-line-2 file:bg-panel-2 file:px-3 file:py-[7px] file:font-semibold file:text-text sm:file:min-h-0"
                     type="file"
                     accept="video/*"
                     onChange={(e) => {
@@ -190,13 +210,13 @@ export function CamerasScreen() {
                       restart();
                     }}
                   />
-                  <span className={s.hint}>Use a clip the team has the rights to. It plays only in this browser.</span>
+                  <span className={hint}>Use a clip the team has the rights to. It plays only in this browser.</span>
                 </div>
               )}
               {model.status === 'error' && usingModel && (
                 <Notice tone="red">
                   The model did not load: {model.error}.{' '}
-                  <button type="button" style={{ textDecoration: 'underline', background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }} onClick={() => setModel({ status: 'idle', detector: null })}>
+                  <button type="button" className="cursor-pointer border-0 bg-transparent text-inherit underline" onClick={() => setModel({ status: 'idle', detector: null })}>
                     Try again
                   </button>
                 </Notice>
@@ -204,8 +224,8 @@ export function CamerasScreen() {
               {error && <Notice tone="red">{error}</Notice>}
             </Card>
 
-            <Card title="How the camera decides">
-              <p className={s.hint}>
+            <Card title="How the camera decides" className="order-last md:col-span-2 lg:order-none lg:col-span-1">
+              <p className={hint}>
                 <b>1. Model:</b> COCO-SSD finds cars, trucks, buses, motorbikes and people in each frame (ready-made, trained on the COCO dataset).{' '}
                 <b>2. Tracker:</b> boxes are matched frame to frame by overlap, so each vehicle keeps an id and a speed.{' '}
                 <b>3. Rule:</b> two vehicles touch while one was moving fast, then both stay stopped for {RULE_DEFAULTS.stillS} s. Overtaking and slow queues do
@@ -215,27 +235,33 @@ export function CamerasScreen() {
             </Card>
           </div>
 
-          <div className={s.col}>
+          <div className={col}>
             {alert && cam && (
-              <section className={s.alert} aria-live="assertive">
-                <div className={s.toolbar}>
-                  <div className={s.alertTitle}>Possible crash · {cam.id}</div>
+              <section
+                className={cx(
+                  'grid gap-3 rounded-card border border-red/60 bg-[linear-gradient(160deg,rgba(255,90,106,0.16),var(--panel)_55%)] p-4 shadow-[0_0_0_4px_rgba(255,90,106,0.06),var(--shadow-card)]',
+                  wide,
+                )}
+                aria-live="assertive"
+              >
+                <div className={toolbar}>
+                  <div className="min-w-0 font-display text-[19px] font-bold leading-[normal] wrap-anywhere">Possible crash · {cam.id}</div>
                   <Pill tone="red" dot pulse>
                     score {alert.score.toFixed(2)}
                   </Pill>
                 </div>
-                <p className={s.hint}>
+                <p className={hint}>
                   {where(cam.km, cam.side)}. Vehicles #{alert.a} and #{alert.b} touched at {alert.peak.toFixed(1)} sizes/s and stayed still {RULE_DEFAULTS.stillS} s.
                   The score ranks alerts; it is not a probability.
                 </p>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className={s.snap} src={alert.snapshot} alt={`Snapshot from ${cam.id} at the moment of the alert`} />
+                <img className="w-full rounded-[10px] border border-line" src={alert.snapshot} alt={`Snapshot from ${cam.id} at the moment of the alert`} />
                 {caseId ? (
                   <>
                     <Notice tone="green">
                       Case {caseId} opened: ambulance and bed are being booked, and phones within 2 km are alerted.
                     </Notice>
-                    <div className={s.pair}>
+                    <div className={pair}>
                       <Link href={`/control?case=${caseId}`}>
                         <Button variant="primary" block>
                           Open in control room →
@@ -245,7 +271,7 @@ export function CamerasScreen() {
                     </div>
                   </>
                 ) : (
-                  <div className={s.pair}>
+                  <div className={pair}>
                     <Button variant="danger" onClick={confirm} disabled={sending}>
                       {sending ? 'Sending…' : 'Confirm · start response'}
                     </Button>
@@ -259,18 +285,21 @@ export function CamerasScreen() {
                     </Button>
                   </div>
                 )}
-                <p className={s.hint} style={{ fontSize: 12 }}>
+                <p className="text-[12px] leading-normal text-muted">
                   The snapshot stays in this browser. The server gets only the camera id and the score.
                 </p>
               </section>
             )}
 
             <Card title="Crash rule">
-              <ol className={s.stages}>
+              <ol className="grid gap-1.5">
                 {STAGES.map((st) => {
                   const k = ORDER.indexOf(st.key);
                   return (
-                    <li key={st.key} className={k < idx ? s.done : k === idx ? s.now : ''}>
+                    <li
+                      key={st.key}
+                      className={cx(stage, k < idx ? 'border-green/40 text-text' : k === idx ? 'border-amber/50 text-amber' : 'border-line text-dim')}
+                    >
                       <span aria-hidden>{k < idx ? '✓' : k === idx ? '●' : '○'}</span>
                       {st.label}
                     </li>
@@ -280,24 +309,24 @@ export function CamerasScreen() {
             </Card>
 
             <Card title="Cameras on NH16" action={<Pill tone="violet">simulated</Pill>}>
-              <div className={s.cams}>
+              <div className="grid gap-1.5">
                 {live.cameras.map((x) => (
                   <button
                     key={x.id}
                     type="button"
-                    className={`${s.cam} ${x.id === camId ? s.camOn : ''}`}
+                    className={cx(camBtn, x.id === camId ? 'border-violet bg-[linear-gradient(90deg,var(--violet-soft),var(--bg-2))]' : 'border-line bg-bg-2')}
                     onClick={() => {
                       setCamId(x.id);
                       restart();
                     }}
                   >
-                    <span className={s.camId}>{x.id}</span>
+                    <span className="font-mono text-[13px] font-bold leading-[normal] text-violet">{x.id}</span>
                     <span>km {x.km} · {x.side === 'N' ? 'northbound' : 'southbound'}</span>
                     {x.id === camId && <span aria-hidden>●</span>}
                   </button>
                 ))}
               </div>
-              <LiveMap className={s.miniMap} fit={fit} fitKey={fit.length} maxFitZoom={12}>
+              <LiveMap className="mt-2.5 h-[240px] overflow-hidden rounded-card-sm border border-line lg:h-[210px]" fit={fit} fitKey={fit.length} maxFitZoom={12}>
                 <RoadLayer road={live.road} />
                 <CameraLayer
                   cameras={live.cameras}
@@ -312,12 +341,12 @@ export function CamerasScreen() {
             </Card>
 
             {log.length > 0 && (
-              <Card title="Camera log">
-                <ul className={s.log}>
+              <Card title="Camera log" className={wide}>
+                <ul className="grid gap-1 text-[12.5px] text-muted">
                   {log.map((e, i) => (
-                    <li key={i}>
-                      <time>{clock(e.t)}</time>
-                      <span>{e.text}</span>
+                    <li key={i} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2">
+                      <time className="font-mono text-dim">{clock(e.t)}</time>
+                      <span className="wrap-break-word">{e.text}</span>
                     </li>
                   ))}
                 </ul>

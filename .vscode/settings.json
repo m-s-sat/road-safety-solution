@@ -1,0 +1,50 @@
+{
+  // Shared workspace settings for the team. Personal settings go in your user settings.
+
+  // ---- Python (server/) ----
+  // The server's own virtual environment. On macOS or Linux pick server/.venv/bin/python
+  // once with "Python: Select Interpreter".
+  "python.defaultInterpreterPath": "${workspaceFolder}/server/.venv/Scripts/python.exe",
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.cwd": "${workspaceFolder}/server",
+  "python.testing.pytestArgs": ["tests"],
+  "python.analysis.extraPaths": ["${workspaceFolder}/server"],
+
+  // ---- TypeScript (app/) ----
+  // the app's own TypeScript, so the editor matches npm run typecheck
+  "typescript.tsdk": "app/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+
+  // ---- Files ----
+  "files.associations": {
+    ".env.example": "dotenv",
+    ".env.prod": "dotenv",
+    "*.env.local": "dotenv"
+  },
+  // hidden from search and the file tree: installed packages, build output, caches and the
+  // copy of models/ that the app makes at dev/build time (edit models/ instead)
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "app/.next": true,
+    "app/tsconfig.tsbuildinfo": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/.venv": true,
+    "app/.next": true,
+    "app/public/models": true,
+    "models/**/group1-shard*": true,
+    "app/package-lock.json": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/.venv/**": true,
+    "app/.next/**": true
+  },
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  "[python]": { "editor.tabSize": 4 },
+  "[typescript][typescriptreact][css][json][jsonc]": { "editor.tabSize": 2 }
+}

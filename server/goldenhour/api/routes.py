@@ -91,7 +91,14 @@ def ambulance_respond(aid: str, body: ReplyIn, e: EngineDep) -> dict[str, Any]:
 
 @router.post("/api/ambulances/{aid}/location")
 def ambulance_location(aid: str, body: LocationIn, e: EngineDep) -> dict[str, Any]:
+    """A GPS fix from the phone in the ambulance (test drive only)."""
     return e.ambulance_location(aid, body.lat, body.lon)
+
+
+@router.delete("/api/ambulances/{aid}/location")
+def ambulance_gps_off(aid: str, e: EngineDep) -> dict[str, Any]:
+    """The phone stopped sharing its GPS: the simulator drives the ambulance again."""
+    return e.ambulance_gps_off(aid)
 
 
 @router.post("/api/hospitals/{hid}/respond")

@@ -10,9 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, method?: 'DELETE'): Promise<T> {
   const res = await fetch(config.apiUrl + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -45,6 +45,8 @@ export const api = {
   ambulanceReply: (id: string, caseId: string, accept: boolean, reason?: string) =>
     call<Case>(`/api/ambulances/${id}/respond`, { case_id: caseId, accept, reason }),
   ambulanceLocation: (id: string, lat: number, lon: number) => call<unknown>(`/api/ambulances/${id}/location`, { lat, lon }),
+  /** this phone stopped sharing its GPS: the simulator drives the ambulance again */
+  ambulanceGpsOff: (id: string) => call<unknown>(`/api/ambulances/${id}/location`, undefined, 'DELETE'),
   hospitalReply: (id: string, caseId: string, accept: boolean, reason?: string) =>
     call<Case>(`/api/hospitals/${id}/respond`, { case_id: caseId, accept, reason }),
   setBeds: (id: string, free: number, total: number) => call<Hospital>(`/api/hospitals/${id}/beds`, { free, total }),

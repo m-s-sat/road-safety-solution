@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHead } from '@/components/dash/Dash';
-import d from '@/components/dash/dash.module.css';
+import * as d from '@/components/dash/styles';
 import { DESK_LINKS } from '@/components/layout/links';
 import { Navbar } from '@/components/layout/Navbar';
 import { RoleIcon } from '@/components/layout/RoleIcon';
@@ -25,10 +25,24 @@ import { LiveTestGuide, StoryStrip } from '@/components/sim/Story';
 import { Card, Empty, Notice, Pill, Toggle } from '@/components/ui';
 import { ASK_STATUS, clock, mmss, SEVERITY, where } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
+import { cx } from '@/lib/cx';
 import { useLive } from '@/lib/live-store';
 import { sourceLabel } from '@/lib/sim';
 import type { Case, LatLon } from '@/lib/types';
-import s from './demo.module.css';
+
+/* who's who: one row that scrolls sideways on phones, 3 a row on tablets, all 6 on desktop */
+const roles =
+  '-mx-3.5 flex snap-x snap-mandatory scroll-px-3.5 gap-2.5 overflow-x-auto px-3.5 pb-1 sm:-mx-6 sm:scroll-px-6 sm:px-6 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:pb-0 xl:grid-cols-6';
+const role =
+  'flex w-[210px] shrink-0 snap-start items-center gap-2.5 rounded-[14px] border border-t-2 border-line border-t-tone bg-panel px-3 py-2.5 transition-[background-color,transform] duration-150 hover:-translate-y-px hover:bg-panel-2 md:w-auto md:min-w-0';
+const chip = 'inline-flex min-h-10 items-center gap-2 rounded-[11px] border px-[11px] py-[7px] text-[13px] md:min-h-0';
+const chipOn = 'border-amber bg-panel-2 shadow-[0_0_18px_-8px_var(--amber)]';
+const chipOff = 'border-line bg-panel';
+/* a card title with a glowing dot in its tone */
+const cardTone = "inline-flex items-center gap-2 before:size-2 before:shrink-0 before:rounded-full before:bg-tone before:shadow-[0_0_10px_var(--tone)] before:content-['']";
+/* short lists in the bottom cards scroll inside the card from md up */
+const asks = 'grid gap-2 md:max-h-[340px] md:overflow-auto';
+const timeline = 'grid gap-2 text-[13px] md:max-h-[340px] md:overflow-auto';
 
 /**
  * The panel's page: one case at a time as a story, the map, and the two phones that matter
@@ -97,15 +111,15 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
           }
         />
 
-        <nav className={s.roles} aria-label="Who's who">
+        <nav className={roles} aria-label="Who's who">
           {DESK_LINKS.filter((l) => l.href !== '/demo').map((l) => (
-            <Link key={l.href} href={l.href} className={`${s.role} tone-${l.tone}`}>
-              <span className={s.roleIcon}>
+            <Link key={l.href} href={l.href} className={cx(role, d.toneClass[l.tone])}>
+              <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-(--tone-soft) text-tone">
                 <RoleIcon kind={l.icon} size={18} />
               </span>
-              <span>
-                <strong>{l.label}</strong>
-                <small>{l.who}</small>
+              <span className="min-w-0">
+                <strong className="block text-[13.5px]">{l.label}</strong>
+                <small className="block text-[11.5px] text-muted">{l.who}</small>
               </span>
             </Link>
           ))}
@@ -114,15 +128,20 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
         <SimBar onCase={(x) => pick(x.id)} />
         {live.status === 'offline' && <Notice tone="red">The server is not reachable. Start it (see README). Retrying…</Notice>}
 
-        <div className={s.caseBar}>
-          <div className={s.caseChips}>
+        <div className="flex flex-wrap items-center justify-between gap-3.5">
+          <div className="flex flex-wrap items-center gap-2">
             {recent.length === 0 && <span className="muted">No cases yet: start the autopilot or a live test case.</span>}
             {recent.map((x) => (
-              <button key={x.id} type="button" className={`${s.caseChip} ${x.id === c?.id ? s.caseChipOn : ''} ${x.status === 'closed' ? s.caseDone : ''}`} onClick={() => pick(x.id)}>
-                <i className={s.sev} style={{ background: `var(--${SEVERITY[x.severity].tone})` }} />
+              <button
+                key={x.id}
+                type="button"
+                className={cx(chip, x.id === c?.id ? chipOn : chipOff, x.status === 'closed' && 'opacity-65')}
+                onClick={() => pick(x.id)}
+              >
+                <i className="size-[9px] shrink-0 rounded-full" style={{ background: `var(--${SEVERITY[x.severity].tone})` }} />
                 <span className="mono">{x.id}</span>
                 <CaseKind c={x} small />
-                {x.status === 'closed' && <small>done</small>}
+                {x.status === 'closed' && <small className="text-dim">done</small>}
               </button>
             ))}
           </div>
@@ -133,8 +152,8 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
 
         {c ? (
           <>
-            <div className={s.caseHead}>
-              <h2>
+            <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+              <h2 className="inline-flex flex-wrap items-center gap-2.5 text-[22px] leading-tight">
                 {c.id} <Pill tone={SEVERITY[c.severity].tone}>{SEVERITY[c.severity].label}</Pill> <CaseKind c={c} />
               </h2>
               <span className="muted">
@@ -145,9 +164,10 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
           </>
         ) : null}
 
-        <div className={s.main}>
+        {/* the map, then the two phones under it; side by side from xl */}
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_640px]">
           <section className={d.mapCard} aria-label="Live map">
-            <LiveMap className={s.map} fit={fit} fitKey={`${c?.id ?? 'none'}-${ambId ?? ''}-${c?.hospital_id ?? ''}-${live.ready}`} maxFitZoom={13}>
+            <LiveMap className="h-[55vh] min-h-[300px] md:h-[560px] xl:h-[660px]" fit={fit} fitKey={`${c?.id ?? 'none'}-${ambId ?? ''}-${c?.hospital_id ?? ''}-${live.ready}`} maxFitZoom={13}>
               <RoadLayer road={live.road} />
               <CameraLayer cameras={live.cameras} />
               {c && c.status !== 'closed' && <AlertRing center={c.pos} radius={live.rules?.alert_radius_m ?? 2000} />}
@@ -177,7 +197,7 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
             </div>
           </section>
 
-          <div className={s.phones}>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5 md:grid-cols-2">
             <PhoneFrame
               src={ambId ? `/driver?id=${ambId}` : null}
               title={ambId ? `Ambulance ${ambId}` : 'Ambulance driver'}
@@ -202,17 +222,18 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
         </div>
 
         {c && (
-          <div className={s.bottom}>
-            <Card title={<span className={`${s.cardTone} tone-green`}>Hospitals asked</span>}>
+          // one card a row on phones, two on tablets (the timeline across both), three on desktop
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[18px] md:grid-cols-2 xl:grid-cols-3 md:[&>:last-child]:col-span-2 xl:[&>:last-child]:col-span-1">
+            <Card title={<span className={cx(cardTone, 'tone-green')}>Hospitals asked</span>}>
               {c.asks.length === 0 ? (
                 <p className="muted" style={{ fontSize: 13 }}>
                   Finding the hospitals that can treat this patient…
                 </p>
               ) : (
-                <ul className={s.asks}>
+                <ul className={asks}>
                   {c.asks.map((a) => (
-                    <li key={`${a.hospital_id}-${a.batch}`}>
-                      <span>
+                    <li key={`${a.hospital_id}-${a.batch}`} className="flex items-center justify-between gap-2.5 rounded-[11px] bg-panel-2 px-[11px] py-[9px] text-[13px]">
+                      <span className="min-w-0">
                         <strong>{a.name}</strong>
                         <small className="muted">
                           {' '}
@@ -235,7 +256,7 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
             </Card>
 
             {c.sim ? (
-              <Card title={<span className={`${s.cardTone} tone-violet`}>Who is playing</span>}>
+              <Card title={<span className={cx(cardTone, 'tone-violet')}>Who is playing</span>}>
                 <ul className={d.points}>
                   <li>
                     <b>Drivers:</b> simulated; each accepts or declines a few seconds after the offer (60 s limit).
@@ -252,17 +273,17 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
                 </ul>
               </Card>
             ) : (
-              <Card title={<span className={`${s.cardTone} tone-green`}>Live test · your steps</span>}>
+              <Card title={<span className={cx(cardTone, 'tone-green')}>Live test · your steps</span>}>
                 <LiveTestGuide c={c} now={now} />
               </Card>
             )}
 
-            <Card title={<span className={`${s.cardTone} tone-blue`}>Timeline</span>}>
-              <ol className={s.timeline}>
+            <Card title={<span className={cx(cardTone, 'tone-blue')}>Timeline</span>}>
+              <ol className={timeline}>
                 {[...c.timeline].reverse().map((t, i) => (
-                  <li key={i}>
+                  <li key={i} className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 leading-[1.4]">
                     <span className="mono muted">+{mmss(t.t - c.created_at)}</span>
-                    <span>{t.text}</span>
+                    <span className="wrap-break-word">{t.text}</span>
                   </li>
                 ))}
               </ol>

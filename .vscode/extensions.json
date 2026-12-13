@@ -1,0 +1,10 @@
+{
+  // VS Code suggests these when a teammate opens the project.
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.debugpy",
+    "ms-python.vscode-pylance",
+    "mikestead.dotenv",
+    "redhat.vscode-yaml"
+  ]
+}

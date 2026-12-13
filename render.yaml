@@ -1,9 +1,9 @@
-# Render Blueprint for the GoldenHour API (the FastAPI server in server/).
+# Render Blueprint for the Crash2Care API (the FastAPI server in server/).
 # Render: New > Blueprint > pick this repository. It reads this file from the repo root.
 # The app (Next.js in app/) is deployed separately on the frontend host.
 services:
   - type: web
-    name: goldenhour-api          # gives https://goldenhour-api.onrender.com if the name is free
+    name: crash2care-api          # gives https://crash2care-api.onrender.com if the name is free
     runtime: python
     rootDir: server
     plan: free                    # sleeps after 15 min with no visits; the first visit wakes it
@@ -15,7 +15,8 @@ services:
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      # makes the server read server/.env.prod (every other setting lives there)
+      # production mode; the other settings come from server/.env.prod, pasted into the
+      # dashboard (Environment > Add from .env), because that file is kept out of git
       - key: APP_ENV
         value: production
       - key: PYTHON_VERSION

@@ -27,7 +27,25 @@ import { CasePanel } from './CasePanel';
 import { CasesTable } from './CasesTable';
 import { TargetTiles } from './TargetTiles';
 import { LiveTestButton } from '@/components/sim/SimControls';
-import s from './control.module.css';
+
+// page shell (same look on /control, /planning and /cameras)
+// stagger: the page's sections arrive one after another
+const page = 'stagger mx-auto grid max-w-[1480px] grid-cols-1 gap-[18px] px-3.5 pt-4 pb-10 md:px-6 md:pt-[22px] md:pb-12';
+const head = 'flex flex-wrap items-end justify-between gap-4';
+const kicker = 'mb-1.5 font-mono text-[12px] font-semibold leading-[normal] tracking-[0.08em] uppercase';
+const title = 'text-2xl md:text-[length:clamp(26px,3vw,34px)]';
+
+// map + side panel: one column on phones and tablets, map | panel from 1024 px
+const grid = 'grid grid-cols-1 items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]';
+const mapCard = 'relative min-w-0 overflow-hidden rounded-card border border-line bg-panel shadow-card';
+// on phones the layer switches and the legend sit above and below the map; from 768 px they float on it
+const mapBar =
+  'relative z-[500] flex flex-wrap items-center gap-x-3.5 gap-y-0.5 border-b border-line bg-bg/82 px-3 py-1 *:min-h-10 md:absolute md:inset-x-3 md:top-3 md:gap-y-3.5 md:rounded-[14px] md:border md:py-2 md:backdrop-blur-[10px] md:*:min-h-0';
+const map = 'h-[55vh] min-h-[300px] md:h-[560px] lg:h-[640px]';
+const legend =
+  'relative z-[500] flex flex-wrap gap-x-3.5 gap-y-1.5 border-t border-line bg-bg/82 px-3 py-2 text-[11.5px] text-muted md:absolute md:bottom-3 md:left-3 md:max-w-[calc(100%-80px)] md:rounded-card-sm md:border';
+const legendItem = 'inline-flex items-center gap-1.5';
+const sw = 'inline-block size-3 rounded-full';
 
 function slotNow(): Slot {
   const h = new Date().getHours();
@@ -92,15 +110,15 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
   return (
     <>
       <Navbar />
-      <main className={s.page}>
-        <header className={s.head}>
+      <main className={page}>
+        <header className={head}>
           <div>
-            <p className={s.kicker}>
+            <p className={`${kicker} text-cyan`}>
               Live · NH16 km {live.kmRange ? `${live.kmRange[0]}–${live.kmRange[1]}` : '…'} · {clock(now)}
             </p>
-            <h1>Control room</h1>
+            <h1 className={title}>Control room</h1>
           </div>
-          <div className={s.headActions}>
+          <div className="flex flex-wrap gap-2.5">
             <Button variant="primary" onClick={simulate} disabled={busy || live.status !== 'live'}>
               ⚡ Simulate a crash
             </Button>
@@ -115,9 +133,9 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
 
         <TargetTiles c={selected} now={now} />
 
-        <div className={s.grid}>
-          <section className={s.mapCard} aria-label="Live map">
-            <div className={s.mapBar}>
+        <div className={grid}>
+          <section className={mapCard} aria-label="Live map">
+            <div className={mapBar}>
               <Toggle checked={layers.hotspots} onChange={(v) => setLayers({ ...layers, hotspots: v })}>
                 Hotspots
               </Toggle>
@@ -131,7 +149,7 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
                 Cameras
               </Toggle>
             </div>
-            <LiveMap className={s.map} fit={fit} fitKey={`${selected?.id ?? 'none'}-${live.ready}`} maxFitZoom={13}>
+            <LiveMap className={map} fit={fit} fitKey={`${selected?.id ?? 'none'}-${live.ready}`} maxFitZoom={13}>
               <RoadLayer road={live.road} />
               {layers.dead && <DeadZoneLayer zones={live.deadZones} />}
               {layers.hotspots && <HotspotLayer hotspots={hotspots} />}
@@ -147,24 +165,24 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
               {selected && <HelperLayer helpers={selected.helpers} now={now} />}
               <CaseLayer cases={cases} selectedId={selected?.id} onSelect={setSelectedId} />
             </LiveMap>
-            <div className={s.legend}>
-              <span>
-                <i className={s.sw} style={{ background: 'var(--red)' }} /> Crash
+            <div className={legend}>
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--red)' }} /> Crash
               </span>
-              <span>
-                <i className={s.sw} style={{ background: 'var(--cyan)' }} /> Ambulance
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--cyan)' }} /> Ambulance
               </span>
-              <span>
-                <i className={s.sw} style={{ background: 'var(--green)', borderRadius: 4 }} /> Bed held
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--green)', borderRadius: 4 }} /> Bed held
               </span>
-              <span>
-                <i className={s.sw} style={{ background: 'var(--amber)' }} /> Helper who tapped “I&apos;m going”
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--amber)' }} /> Helper who tapped “I&apos;m going”
               </span>
-              <span>
-                <i className={s.sw} style={{ border: '1.5px dashed #c9d3e6' }} /> 2 km alert area
+              <span className={legendItem}>
+                <i className={sw} style={{ border: '1.5px dashed #c9d3e6' }} /> 2 km alert area
               </span>
-              <span>
-                <i className={s.sw} style={{ background: 'var(--violet)', borderRadius: 2, transform: 'rotate(45deg)', width: 9, height: 9 }} /> Median
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--violet)', borderRadius: 2, transform: 'rotate(45deg)', width: 9, height: 9 }} /> Median
                 gate
               </span>
             </div>
@@ -172,17 +190,16 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
           <CasePanel c={selected} now={now} rules={live.rules} />
         </div>
 
-        <div className={s.bottom}>
+        {/* cases table full width up to 1280 px, so it does not have to scroll sideways next to the reports */}
+        <div className="grid grid-cols-1 items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_400px]">
           <CasesTable cases={cases} hospitals={live.hospitals} selectedId={selected?.id} onSelect={setSelectedId} now={now} />
           <Card title="Reported to operator / NHAI">
             {live.reports.length === 0 ? (
-              <p className="muted" style={{ fontSize: 13 }}>
-                Declines and missed replies show here.
-              </p>
+              <p className="muted text-[13px]">Declines and missed replies show here.</p>
             ) : (
-              <div className={s.reports}>
+              <div className="grid gap-1.5 text-[12.5px]">
                 {live.reports.slice(0, 8).map((r, i) => (
-                  <div key={i} className={s.report}>
+                  <div key={i} className="grid grid-cols-[48px_minmax(0,1fr)] gap-2 border-b border-line py-[7px]">
                     <span className="mono muted">{clock(r.t)}</span>
                     <span>
                       <b>{r.who ?? (r.kind === 'ambulance' ? 'Ambulances' : 'Hospitals')}</b> · {r.reason} <span className="muted">({r.case_id})</span>

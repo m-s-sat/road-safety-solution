@@ -103,7 +103,8 @@ class Ambulance:
         self.leg: str | None = None  # "scene", "hospital" or "base"
         self.progress_m = 0.0
         self.speed_mps = FALLBACK_MPS
-        self.gps_live = False
+        self.gps_live = False  # a phone is sending this ambulance's position (test drive)
+        self.gps_at = 0.0  # engine time of that phone's last fix
         self.auto = True
         self.version = 0
         self.lock = RankedLock(f"ambulance:{id}", RANK_AMBULANCE)
@@ -157,6 +158,27 @@ class Ambulance:
                 self.route, self.leg = None, None
                 self.version += 1
 
+    def gps_state(self) -> tuple[bool, float, LatLon, LatLon | None]:
+        """(gps live, time of last fix, position, end of the current route) in one read."""
+        with self.lock:
+            return self.gps_live, self.gps_at, self.pos, (self.route.points[-1] if self.route else None)
+
+    def release_gps(self, route: Polyline | None, seconds: float, pos: LatLon | None = None) -> bool:
+        """The phone stopped sending: the simulator drives again. route is the way from where
+        the phone left the ambulance to where it was going (None keeps the old route); pos puts
+        it somewhere else first (back at base when the phone was off the mapped road)."""
+        with self.lock:
+            if not self.gps_live:
+                return False
+            self.gps_live = False
+            if pos is not None:
+                self.pos = pos
+            if self.route is not None and route is not None:
+                self.route, self.progress_m = route, 0.0
+                self.speed_mps = route.length / seconds if seconds > 0 and route.length > 0 else FALLBACK_MPS
+            self.version += 1
+            return True
+
     def free(self, case_id: str) -> None:
         with self.lock:
             if self.case_id == case_id:
@@ -178,12 +200,12 @@ class Ambulance:
                 return True, leg, self.case_id
             return True, None, self.case_id
 
-    def move_to(self, p: LatLon) -> tuple[str | None, str | None]:
+    def move_to(self, p: LatLon, now: float) -> tuple[str | None, str | None]:
         """A real GPS fix from the driver's phone. Returns (leg finished, case id) if the
         fix is within 60 m of the end of the route."""
         with self.lock:
             self.pos = p
-            self.gps_live = True
+            self.gps_live, self.gps_at = True, now
             self.trail.append(p)
             self.version += 1
             if self.route is not None and haversine_m(p, self.route.points[-1]) < 60:

@@ -21,7 +21,12 @@ app/public/models/
 *.tsbuildinfo
 
 # editors / os
-.vscode/
+# the team's shared VS Code setup is committed; anything else in .vscode stays personal
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db

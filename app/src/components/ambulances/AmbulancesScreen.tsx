@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Kpi, Kpis, PageHead } from '@/components/dash/Dash';
-import d from '@/components/dash/dash.module.css';
+import * as d from '@/components/dash/styles';
 import { Navbar } from '@/components/layout/Navbar';
 import { LiveMap } from '@/components/map/LiveMap';
 import { AmbulanceLayer, CaseLayer, HospitalLayer, RoadLayer, RouteLine } from '@/components/map/layers';
@@ -10,6 +10,7 @@ import { PhoneFrame } from '@/components/sim/PhoneFrame';
 import { CaseKind, LiveTestButton } from '@/components/sim/SimControls';
 import { Button, Card, Notice, Pill } from '@/components/ui';
 import { api } from '@/lib/api';
+import { cx } from '@/lib/cx';
 import { AMB_STATUS, clock, dist, mmss, OFFER_STATUS, type Tone } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
@@ -105,19 +106,23 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
         </Kpis>
 
         <div className={d.three}>
-          <section aria-label="Fleet" className={d.list}>
+          {/* phones: one column, as long as the fleet; tablets: 2 or 3 across; xl: its own scrolling column */}
+          <section
+            aria-label="Fleet"
+            className={cx(d.list, d.threeFirst, 'sm:grid-cols-2 lg:grid-cols-3 xl:max-h-[640px] xl:grid-cols-1 xl:content-start xl:overflow-y-auto xl:pr-1')}
+          >
             {fleet.map((a) => {
               const c = a.case_id ? live.cases[a.case_id] : null;
               const off = pendingFor(a);
               return (
-                <button key={a.id} type="button" className={`${d.item} tone-cyan ${a.id === sel?.id ? d.itemOn : ''}`} onClick={() => setSelId(a.id)}>
+                <button key={a.id} type="button" className={cx(d.item, 'tone-cyan', a.id === sel?.id ? d.itemOn : d.itemOff)} onClick={() => setSelId(a.id)}>
                   <div className={d.itemTop}>
                     <span className={d.itemId}>{a.id}</span>
                     <Pill tone={TONE[a.status]} dot pulse={a.status === 'offered'}>
                       {label(a)}
                     </Pill>
-                    {isMine(a.id) ? <span className={`${d.tag} ${d.tagGreen}`}>TEAM · LIVE TEST</span> : <span className={`${d.tag} ${d.tagViolet}`}>SIM DRIVER</span>}
-                    {a.gps_live && <span className={`${d.tag} ${d.tagGreen}`}>LIVE GPS</span>}
+                    {isMine(a.id) ? <span className={d.tagGreen}>TEAM · LIVE TEST</span> : <span className={d.tagViolet}>SIM DRIVER</span>}
+                    {a.gps_live && <span className={d.tagGreen}>LIVE GPS</span>}
                   </div>
                   <div className={d.itemMeta}>
                     {off ? (

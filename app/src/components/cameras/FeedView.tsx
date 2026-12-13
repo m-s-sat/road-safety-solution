@@ -6,7 +6,8 @@ import { CrashRule, type CameraAlert, type RuleStage } from '@/lib/vision/crash-
 import { SIM_H, SIM_W, SimTraffic } from '@/lib/vision/sim-traffic';
 import { Tracker, type Track } from '@/lib/vision/tracker';
 import type { Box, Detector } from '@/lib/vision/types';
-import s from './cameras.module.css';
+
+const layer = 'absolute inset-0 size-full object-contain';
 
 export type FeedKind = 'sim' | 'webcam' | 'file';
 
@@ -252,16 +253,16 @@ export function FeedView({
   }, [kind, file, detector, cb]);
 
   return (
-    <div className={s.feed} style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
-      {kind === 'sim' ? <canvas ref={srcCanvas} className={s.layer} /> : <video ref={video} className={s.layer} playsInline muted />}
-      <canvas ref={overlay} className={s.layer} />
+    <div className="relative w-full overflow-hidden rounded-[14px] border border-line bg-[#05080f]" style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
+      {kind === 'sim' ? <canvas ref={srcCanvas} className={layer} /> : <video ref={video} className={layer} playsInline muted />}
+      <canvas ref={overlay} className={layer} />
       {live && (
-        <span className={s.rec}>
-          <i /> LIVE · not recorded
+        <span className="absolute top-2 right-2 inline-flex items-center gap-1.5 rounded-lg bg-[rgba(5,8,15,0.7)] px-[9px] py-1 font-mono text-[11px] font-bold leading-[normal] text-red sm:top-3 sm:right-3">
+          <i className="size-2 animate-blink rounded-full bg-red" /> LIVE · not recorded
         </span>
       )}
       {!live && (
-        <div className={s.placeholder}>
+        <div className="absolute inset-0 grid place-items-center p-5 text-center text-[14px] text-muted">
           {kind === 'file' && !file ? 'Choose a video file to play it through the model.' : kind !== 'sim' && !detector ? 'Waiting for the model…' : 'Starting…'}
         </div>
       )}

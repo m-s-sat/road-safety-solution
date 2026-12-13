@@ -85,6 +85,7 @@ class Simulator:
         while not self._stop.wait(tick):
             try:
                 self.step(tick)
+                self.e.expire_gps()
                 self.autopilot_tick()
             except Exception:
                 log.exception("simulation step failed")

@@ -123,3 +123,38 @@ def test_snapshot_has_autopilot_and_phones(sim_engine: Engine) -> None:
     assert snap["autopilot"]["on"] is False
     assert snap["manual"] == {"ambulance": "AMB-12", "hospital": "H-MCH"}
     assert len(snap["sim_phones"]) == 160
+
+
+# ---- GPS from the phone in the ambulance (test drive) ----------------------------------
+
+
+def test_gps_far_from_the_highway_is_refused(sim_engine: Engine) -> None:
+    from goldenhour.engine.errors import Conflict
+
+    e = sim_engine
+    with pytest.raises(Conflict, match="km from the demo highway"):
+        e.ambulance_location("AMB-12", 24.9, 84.18)  # a town about 800 km away
+    assert e.fleet["AMB-12"].gps_live is False
+
+
+def test_gps_off_hands_the_ambulance_back_to_the_simulator(sim_engine: Engine) -> None:
+    e = sim_engine
+    amb = e.fleet["AMB-07"]
+    lat, lon = e.graph.pts[e.graph.node_at_km(amb.km + 2, "N")]  # on the road, 2 km on
+    view = e.ambulance_location("AMB-07", lat, lon)
+    assert view["gps_live"] is True
+    view = e.ambulance_gps_off("AMB-07")
+    assert view["gps_live"] is False
+    # it is away from base and free, so the simulator drives it home
+    wait_for(lambda: haversine_m(e.fleet["AMB-07"].pos, amb.base) < 50, timeout=5)
+
+
+def test_gps_ends_by_itself_when_the_phone_goes_quiet(sim_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    import goldenhour.engine.engine as engine_mod
+
+    monkeypatch.setattr(engine_mod, "GPS_STALE_S", 0.3)
+    e = sim_engine
+    lat, lon = e.graph.pts[e.graph.node_at_km(e.fleet["AMB-12"].km, "N")]
+    e.ambulance_location("AMB-12", lat, lon)
+    assert e.fleet["AMB-12"].gps_live is True
+    wait_for(lambda: not e.fleet["AMB-12"].gps_live, timeout=3)

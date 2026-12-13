@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import s from './sim.module.css';
+import { toneClass } from '@/components/dash/styles';
+import { cx } from '@/lib/cx';
 
 /** Width the phone screens are designed for. Narrower frames show them scaled down. */
 const PHONE_W = 390;
@@ -37,32 +38,44 @@ export function PhoneFrame({
 
   const scale = Math.min(1, size.w / PHONE_W);
   return (
-    <figure className={`${s.frameWrap} tone-${tone}`}>
-      <figcaption className={s.frameHead}>
-        <strong>{title}</strong>
+    // never wider than the phone design plus the bezel, so a wide box does not show an empty strip
+    <figure className={cx('mx-auto grid w-full max-w-[406px] min-w-0 gap-2', toneClass[tone])}>
+      <figcaption className="flex items-center justify-between gap-2 text-[13px]">
+        <strong className="inline-flex min-w-0 items-center gap-2 font-display text-tone before:size-2 before:shrink-0 before:rounded-full before:bg-tone before:shadow-[0_0_10px_var(--tone)] before:content-['']">
+          {title}
+        </strong>
         {src && (
-          <a href={src} target="_blank" rel="noreferrer" className={s.frameOpen} title="Open in its own tab, or on a phone">
+          <a
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-10 shrink-0 items-center text-xs text-muted hover:text-text lg:min-h-0"
+            title="Open in its own tab, or on a phone"
+          >
             Open ↗
           </a>
         )}
       </figcaption>
-      <div className={s.device} style={{ height }}>
-        <div ref={box} className={s.viewport}>
+      <div
+        className="relative rounded-[30px] border border-line-2 bg-[#060a14] p-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6),0_0_26px_-6px_var(--tone),0_30px_60px_-30px_rgba(0,0,0,0.9)]"
+        style={{ height }}
+      >
+        <div ref={box} className="relative size-full min-w-0 overflow-hidden rounded-[23px] bg-bg">
           {src ? (
             <iframe
               key={src}
               src={src}
               title={title}
-              className={s.screen}
+              className="absolute top-0 left-0 block origin-top-left border-0 bg-bg"
               loading="lazy"
               style={{ width: PHONE_W, height: size.h / scale, transform: `scale(${scale})` }}
             />
           ) : (
-            <div className={s.screenEmpty}>{caption ?? 'Nothing to show yet'}</div>
+            <div className="grid size-full place-items-center p-6 text-center text-[13px] text-muted">{caption ?? 'Nothing to show yet'}</div>
           )}
         </div>
       </div>
-      {src && caption && <p className={s.frameNote}>{caption}</p>}
+      {src && caption && <p className="text-xs leading-[1.45] text-muted">{caption}</p>}
     </figure>
   );
 }

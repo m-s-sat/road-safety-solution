@@ -24,7 +24,7 @@
   border: 1px solid var(--line) !important;
   border-radius: 12px !important;
   overflow: hidden;
-  box-shadow: var(--shadow) !important;
+  box-shadow: var(--shadow-card) !important;
 }
 
 .leaflet-bar a {
@@ -44,7 +44,7 @@
   border-radius: 10px;
   padding: 4px 8px;
   font: 600 11.5px var(--font-body);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-card);
 }
 
 .leaflet-tooltip.gh-tip::before {

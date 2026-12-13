@@ -1,4 +1,4 @@
-# GoldenHour · crash response prototype
+# Crash2Care · from crash to care
 
 Road Safety Hackathon 2027 (IIT Madras) · Theme 3: Emergency care that saves crash victims.
 
@@ -62,13 +62,14 @@ changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
 
 ```
 .
+├── .vscode/                  shared VS Code setup: run and debug, tasks, settings, extensions
 ├── docker-compose.yml        server + app
 ├── render.yaml               Render Blueprint for the server (see "Deploy")
 ├── models/                   model weights, one folder per model (copied into the app on dev/build)
 │   └── ssdlite_mobilenet_v2/ COCO-SSD camera model, 18 MB, with NOTICE.md (source, licence)
 ├── server/                   Python 3.13 · FastAPI · the engine
 │   ├── .env.example          settings for development, demo values (copy to .env)
-│   ├── .env.prod             settings for production (Render), no secrets, committed
+│   ├── .env.prod             settings for production (Render), kept out of git
 │   ├── goldenhour/
 │   │   ├── engine/           no web code here: plain Python, tested on its own
 │   │   │   ├── graph.py          road graph, Dijkstra, reverse Dijkstra, A*
@@ -89,12 +90,15 @@ changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
 │   │   │   └── engine.py         facade tying it together
 │   │   └── api/              FastAPI routes, WebSocket hub, settings
 │   └── tests/                pytest: structures, concurrency, full flows, API
-└── app/                      Next.js 16 (App Router, TypeScript)
+└── app/                      Next.js 16 (App Router, TypeScript), Tailwind CSS v4
     ├── .env.example          settings for development, demo values (copy to .env.local)
-    ├── .env.prod             settings for production (frontend host), no secrets, committed
+    ├── .env.prod             settings for production (Vercel), kept out of git
     └── src/
         ├── app/              pages: / demo control ambulances hospital people cameras planning
         │                     report check alert driver
+        │   ├── globals.css   design tokens (colours, fonts, radii, motion) and helpers
+        │   ├── map.css       Leaflet marker styles
+        │   └── template.tsx  page change animation
         ├── components/
         │   ├── layout/       Navbar, PhoneShell, Logo, role icons, connection pill
         │   ├── sim/          autopilot bar, SIMULATED / LIVE TEST tags, phone frame, story strip
@@ -110,9 +114,29 @@ changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
         │   ├── planning/     coverage and rotation
         │   └── phone/        report, ride mode, nearby alert, ambulance driver
         └── lib/              live store (one WebSocket), API client, offline outbox,
-                              crash detector, speech, formatting, types
+                              crash detector, speech, formatting, types, cx (class names)
             └── vision/       COCO-SSD loader, IoU tracker, crash rule, simulated CCTV
 ```
+
+### Styling and motion
+
+Every screen is styled with [Tailwind CSS](https://tailwindcss.com) utility classes. The
+colours, fonts, radii and motion live in one place, the `@theme` block of
+`app/src/app/globals.css`, and become classes such as `bg-panel`, `text-muted`,
+`rounded-card` and `animate-rise`. A few helpers sit next to them:
+
+- `tone-blue`, `tone-green` … on a wrapper sets the role colour; `text-tone`, `bg-tone/15` and
+  `border-tone` inside it use it.
+- `stagger` makes a block's children arrive one after another; `lift` raises a clickable card
+  with a glow in its role colour; `sheen` sweeps light across a solid button.
+- `cx()` from `@/lib/cx` joins class names, and a class passed in from outside wins over the
+  component's own (`<Card className="p-0">`).
+
+Screens are built for phones first (from 320 px wide) and widen at Tailwind's breakpoints
+(`sm` 640, `md` 768, `lg` 1024, `xl` 1280), plus `xs` 416 and `3xl` 1640. Below 1024 px the
+navbar becomes a menu that scrolls on its own. Changing screens animates (the old page fades,
+the new one rises, the navbar stays still) where the browser supports view transitions.
+All motion is off when the device asks for reduced motion.
 
 ## Run it
 
@@ -141,25 +165,31 @@ box. Each part reads only its own folder's files, whichever folder you start it 
 
 Or with Docker: `docker compose up --build`.
 
+**In VS Code:** Run and Debug → **Server + App** starts both with the debugger attached
+(breakpoints work in Python and in Next.js). Terminal → Run Task has the rest: run for phones on
+Wi-Fi, all tests, a production build, and redrawing the icons.
+
 **Tests:** `cd server` then `.\.venv\Scripts\python -m pytest`. In `app`: `npm test` (vision
 tracker and crash rule), `npm run typecheck` and `npm run build`.
 
 ## Deploy (server on Render, app on Vercel)
 
-Each part has two settings files in its own folder: `.env` for development (never committed)
-and `.env.prod` for production (committed, so it holds **no secrets**). A part reads `.env.prod`
-only when the host sets `APP_ENV=production`; anything set in the host's dashboard wins over
-the file, and secrets (SMS gateway password, webhook token) go only in the dashboard.
+Each part has two settings files in its own folder, both kept out of git: `.env` for
+development and `.env.prod` for production. Hosts can't read files that aren't in the
+repository, so for a deploy you paste each `.env.prod` into the host's environment settings
+(both hosts accept a whole `.env` at once). Values set on the host always win. Secrets (SMS
+gateway password, webhook token) go only in the host's dashboard.
 
 **1. Server on Render**
 
 1. Push the repository to GitHub.
 2. In `server/.env.prod`, set `CORS_ORIGINS` and `PUBLIC_APP_URL` to the app's address
    (Vercel gives `https://<project>.vercel.app`; `CORS_ORIGIN_REGEX` also lets that project's
-   preview deploys in). Commit.
-3. Render: **New → Blueprint**, pick the repository. `render.yaml` creates `goldenhour-api`
+   preview deploys in).
+3. Render: **New → Blueprint**, pick the repository. `render.yaml` creates `crash2care-api`
    (Python 3.13, root folder `server`, health check `/health`, `APP_ENV=production`).
-4. Check `https://<service>.onrender.com/health` answers `"ok": true`.
+4. In the service: **Environment → Add from .env**, paste `server/.env.prod`, save (it redeploys).
+5. Check `https://<service>.onrender.com/health` answers `"ok": true`.
 
 The engine keeps every case in memory, so it runs as **one process on one instance**; never
 scale it out. On the free plan it sleeps after 15 minutes with no visits and the first visit
@@ -169,10 +199,11 @@ demo.
 **2. App on Vercel**
 
 1. In `app/.env.prod`, set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` to the Render address
-   (`https://…` and `wss://…/ws`). Commit.
+   (`https://…` and `wss://…/ws`).
 2. Vercel: **Add New → Project**, pick the repository, **Root Directory: `app`** (framework
    Next.js is detected).
-3. Environment variables: add `APP_ENV` = `production`. Nothing else is needed.
+3. **Environment Variables:** paste `app/.env.prod` into the first field (it splits the lines
+   itself). The `NEXT_PUBLIC_*` values are built into the app, so redeploy after changing them.
 4. Deploy, then open `/demo`. The badge in the top bar turns **Live** once the WebSocket to
    Render connects.
 
@@ -182,8 +213,9 @@ folder, the build still succeeds and the camera screen loads the same model from
 On https, phones can share real GPS and the camera (they can't over plain http on the Wi-Fi).
 Demo mode stays on in production: "Call 112" never dials.
 
-Check a production build locally: `APP_ENV=production npm run build` in `app` builds with the
-Render address; run `npm run build` again afterwards for local use.
+Check a production build locally: `APP_ENV=production npm run build` in `app` reads
+`app/.env.prod` and builds with the Render address; run `npm run build` again afterwards for
+local use. `APP_ENV=production` on the server likewise reads `server/.env.prod`.
 
 ## Demo script (about 3 minutes)
 
@@ -328,3 +360,5 @@ yet been tested on real footage.
 - SMS gateway: [SMS Gateway for Android](https://sms-gate.app/) by capcom6
   ([local API docs](https://www.greptile.com/grepository/capcom6/android-sms-gateway/docs/local-http-api)).
 - Fonts: Space Grotesk, Inter, JetBrains Mono (Google Fonts).
+- Styling: [Tailwind CSS](https://tailwindcss.com) (MIT) and
+  [tailwind-merge](https://github.com/dcastil/tailwind-merge) (MIT).

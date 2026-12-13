@@ -1,0 +1,55 @@
+{
+  // Run and Debug (Ctrl+Shift+D). "Server + App" starts both, like the two terminals in the README.
+  // First time only: create server/.venv and run npm install in app (README, "Run it").
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Server (FastAPI)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      // no --reload here: the debugger follows one process; restart with Ctrl+Shift+F5
+      "args": ["goldenhour.api.app:app", "--port", "8000", "--timeout-graceful-shutdown", "3"],
+      "cwd": "${workspaceFolder}/server",
+      "python": "${workspaceFolder}/server/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}/server/.venv/Scripts/python.exe" },
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Server tests (pytest)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q"],
+      "cwd": "${workspaceFolder}/server",
+      "python": "${workspaceFolder}/server/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}/server/.venv/Scripts/python.exe" },
+      "justMyCode": false,
+      "console": "integratedTerminal"
+    },
+    {
+      // Next.js's own recommended config: breakpoints in server components and route code
+      "name": "App (Next.js dev)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev -- --inspect",
+      "cwd": "${workspaceFolder}/app"
+    },
+    {
+      // breakpoints in the browser code (screens, live store, crash detector); start the app first
+      "name": "App in Chrome",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:3000/demo",
+      "webRoot": "${workspaceFolder}/app"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Server + App",
+      "configurations": ["Server (FastAPI)", "App (Next.js dev)"],
+      "stopAll": true
+    }
+  ]
+}

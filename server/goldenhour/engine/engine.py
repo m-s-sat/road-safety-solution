@@ -46,6 +46,10 @@ from .world import World, build_demo_world
 
 log = logging.getLogger(__name__)
 
+# GPS from a phone riding in an ambulance (test drive)
+GPS_STALE_S = 20.0  # no fix for this long: the phone stopped sharing, the simulator drives again
+GPS_MAX_OFF_ROAD_M = 2000.0  # a fix farther than this from the simulated road is refused
+
 
 class Engine:
     def __init__(
@@ -460,12 +464,56 @@ class Engine:
         return self._call(case_id, self.beds.escalate)
 
     def ambulance_location(self, aid: str, lat: float, lon: float) -> dict[str, Any]:
+        """A GPS fix from the phone riding in the ambulance (test drive). Refused if the phone
+        is off the simulated highway, which would put the ambulance where no road can route it."""
         amb = self._ambulance(aid)
-        leg, case_id = amb.move_to((lat, lon))
+        p = (lat, lon)
+        off_m = min(haversine_m(p, q) for q in self.graph.pts)  # 516 nodes: a plain scan is enough
+        if off_m > GPS_MAX_OFF_ROAD_M:
+            lo, hi = self.world.km_range
+            raise Conflict(
+                f"This phone is {off_m / 1000:,.0f} km from the demo highway (NH16 km {lo:g}–{hi:g}). "
+                f"GPS sharing works only on that stretch; the simulator keeps driving {aid}."
+            )
+        leg, case_id = amb.move_to(p, self.clock())
         self.moved(amb)
         if leg in ("scene", "hospital") and case_id:
             self.shards.submit(case_id, self.run_quiet, case_id, self.arrived, aid, leg)
         return amb.view()
+
+    def ambulance_gps_off(self, aid: str) -> dict[str, Any]:
+        """The phone stopped sharing (toggle off, or no fix for GPS_STALE_S): the simulator
+        takes the ambulance over again from where the phone left it."""
+        amb = self._ambulance(aid)
+        live, _at, pos, goal = amb.gps_state()
+        if not live:
+            return amb.view()
+        route, seconds, put = None, 0.0, None
+        try:
+            here = self.graph.snap(pos, max_m=GPS_MAX_OFF_ROAD_M)
+            if goal is not None:
+                r = self.cached_route(here, self.graph.snap(goal), AMBULANCE)
+                if r is not None:
+                    route, seconds = Polyline(r.points), r.seconds
+        except ValueError:
+            put = amb.base  # off the mapped road (an older fix): back to base
+        if amb.release_gps(route, seconds, put):
+            self.moved(amb)
+            log.info("%s: GPS sharing ended, the simulator drives again", aid)
+            if goal is None and self.sim and amb.status is AmbStatus.AVAILABLE and haversine_m(amb.pos, amb.base) > 50:
+                back = self.cached_route(self.graph.snap(amb.pos), self.graph.snap(amb.base), AMBULANCE)
+                if back is not None and back.meters > 0:
+                    amb.return_to_base(Polyline(back.points), back.seconds)
+                    self.moved(amb)
+        return amb.view()
+
+    def expire_gps(self) -> None:
+        """Hand ambulances whose phone went quiet back to the simulator (called every tick)."""
+        now = self.clock()
+        for amb in self.fleet.values():
+            live, at, _pos, _goal = amb.gps_state()
+            if live and now - at > GPS_STALE_S:
+                self.ambulance_gps_off(amb.id)
 
     def set_beds(self, hid: str, free: int, total: int) -> dict[str, Any]:
         h = self._hospital(hid)

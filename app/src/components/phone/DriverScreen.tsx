@@ -7,11 +7,12 @@ import { LiveMap } from '@/components/map/LiveMap';
 import { AmbulanceLayer, CaseLayer, GateLayer, HospitalLayer, RoadLayer, RouteLine } from '@/components/map/layers';
 import { Button, Chip, Empty, Notice, Pill, Ring, Toggle } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import { cx } from '@/lib/cx';
 import { AMB_STATUS, CAP_LABEL, CASE_STATUS, SEVERITY, dist, mins, mmss, where } from '@/lib/format';
-import { useNow } from '@/lib/hooks';
+import { useNow, useStoredFlag } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
 import type { Case, LatLon, Offer } from '@/lib/types';
-import s from './phone.module.css';
+import { box, boxTitle, chips, mapFrame, pair, row, small, smallBase, spreadWrap, statusTitle, sub, tap, toggleTap, wrapText } from './styles';
 
 const DECLINE = ['Already on a job', 'Vehicle problem', 'Crew not ready', 'Out of fuel'];
 const NOTES = ['Unconscious', 'Heavy bleeding', 'Head injury', 'Spine injury suspected', 'Leg fracture', 'Breathing trouble', 'Oxygen given', 'Collar on'];
@@ -45,7 +46,12 @@ export function DriverScreen({ initialId }: { initialId: string }) {
   };
 
   const picker = (
-    <select className={s.select} value={aid} onChange={(e) => setAid(e.target.value)} aria-label="Ambulance">
+    <select
+      className="min-h-11 rounded-[10px] border border-line-2 bg-panel px-2.5 text-[13px] font-semibold"
+      value={aid}
+      onChange={(e) => setAid(e.target.value)}
+      aria-label="Ambulance"
+    >
       {Object.keys(live.ambulances)
         .sort()
         .map((id) => (
@@ -79,7 +85,8 @@ export function DriverScreen({ initialId }: { initialId: string }) {
       )}
 
       {error && <Notice tone="red">{error}</Notice>}
-      <GpsShare aid={aid} />
+      {/* keyed: a fresh status line for each ambulance */}
+      <GpsShare key={aid} aid={aid} />
     </PhoneShell>
   );
 }
@@ -89,8 +96,8 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
   const left = o.deadline - now;
   const sev = SEVERITY[c.severity];
   return (
-    <div className={s.offer}>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+    <div className="grid justify-items-center gap-3.5 rounded-card border border-amber/50 bg-panel bg-[radial-gradient(120%_90%_at_50%_0%,rgba(255,176,32,0.16),transparent_60%)] px-3.5 py-[18px] text-center">
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
         <Pill tone={sev.tone} dot pulse>
           {sev.label} · {c.id}
         </Pill>
@@ -98,32 +105,32 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
       </div>
       <Ring value={left} total={o.deadline - o.sent_at} size={150} stroke={10} tone={left < 15 ? 'red' : 'amber'} label={Math.max(0, Math.round(left))} sub="seconds to accept" />
       <div>
-        <div className={s.statusTitle}>New job</div>
-        <p className={s.sub}>{where(c.km, c.direction)}</p>
-        <p className="mono" style={{ marginTop: 4 }}>
+        <div className={statusTitle}>New job</div>
+        <p className={sub}>{where(c.km, c.direction)}</p>
+        <p className="mono mt-1">
           {mins(o.eta_s)} · {dist(o.meters)}
         </p>
       </div>
       {!declining ? (
-        <div className={s.pair}>
-          <Button variant="outlineRed" size="lg" onClick={() => setDeclining(true)}>
+        <div className={pair}>
+          <Button variant="outlineRed" size="lg" className={wrapText} onClick={() => setDeclining(true)}>
             Decline
           </Button>
-          <Button variant="green" size="lg" onClick={() => onReply(true)}>
+          <Button variant="green" size="lg" className={wrapText} onClick={() => onReply(true)}>
             Accept
           </Button>
         </div>
       ) : (
         <>
-          <p className={s.small}>Why? It goes to the operator.</p>
-          <div className={s.chips} style={{ justifyContent: 'center' }}>
+          <p className={small}>Why? It goes to the operator.</p>
+          <div className={cx(chips, 'justify-center')}>
             {DECLINE.map((r) => (
               <Chip key={r} onClick={() => onReply(false, r)}>
                 {r}
               </Chip>
             ))}
           </div>
-          <Button size="sm" onClick={() => setDeclining(false)}>
+          <Button size="sm" className={tap} onClick={() => setDeclining(false)}>
             Back
           </Button>
         </>
@@ -150,9 +157,9 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
   }
 
   return (
-    <div className={s.leg}>
-      <div className={s.spread}>
-        <div className={s.row}>
+    <div className="grid gap-2.5">
+      <div className={spreadWrap}>
+        <div className={row}>
           <Pill tone={sev.tone} dot>
             {sev.label}
           </Pill>
@@ -161,25 +168,26 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
         <span className="mono muted">{c.id}</span>
       </div>
 
-      <div className={s.box}>
-        <span className={s.boxTitle}>{toHospital ? `To ${hosp?.name ?? 'hospital'}` : 'To the crash'}</span>
-        <div className={s.spread}>
+      <div className={box}>
+        <span className={boxTitle}>{toHospital ? `To ${hosp?.name ?? 'hospital'}` : 'To the crash'}</span>
+        {/* the bed pill may hold a long hospital name: let it drop below and wrap */}
+        <div className={cx(spreadWrap, '[&>span]:whitespace-normal!')}>
           <div>
-            <div style={{ font: '700 34px var(--font-mono)' }}>{amb?.eta_s != null ? mmss(amb.eta_s) : c.status === 'on_scene' ? 'here' : '–'}</div>
-            <span className="muted" style={{ fontSize: 13 }}>
+            <div className="font-mono text-[34px] leading-[normal] font-bold">{amb?.eta_s != null ? mmss(amb.eta_s) : c.status === 'on_scene' ? 'here' : '–'}</div>
+            <span className="muted text-[13px]">
               {toHospital ? 'bed is held · team pre-alerted' : where(c.km, c.direction)}
             </span>
           </div>
           {hosp && !toHospital && <Pill tone="green">Bed held · {hosp.name}</Pill>}
         </div>
         {toHospital && c.skipped && (
-          <div className={s.skip}>
+          <div className="rounded-card-sm border border-dashed border-red/45 bg-(--red-soft) px-[11px] py-[9px] text-[13px] text-red">
             ✕ Skip {c.skipped.name}: no {c.skipped.missing.map((m) => CAP_LABEL[m] ?? m).join(', ')}
           </div>
         )}
       </div>
 
-      <LiveMap className={s.driverMap} fit={fit} fitKey={`${c.id}-${c.status}`} maxFitZoom={15}>
+      <LiveMap className={cx(mapFrame, 'h-[42vh] min-h-[260px] max-h-[420px]')} fit={fit} fitKey={`${c.id}-${c.status}`} maxFitZoom={15}>
         <RoadLayer road={live.road} />
         <GateLayer gates={live.gates} />
         <RouteLine points={route} tone={toHospital ? 'green' : 'cyan'} />
@@ -189,14 +197,14 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
       </LiveMap>
 
       {!toHospital ? (
-        <Button variant="cyan" size="lg" block onClick={() => run(() => api.onboard(c.id))} disabled={c.onboard}>
+        <Button variant="cyan" size="lg" block className={wrapText} onClick={() => run(() => api.onboard(c.id))} disabled={c.onboard}>
           {c.hospital_id ? 'Patient on board · go to hospital' : 'Patient on board'}
         </Button>
       ) : (
         <>
-          <div className={s.box}>
-            <span className={s.boxTitle}>Crew notes · sent to the hospital</span>
-            <div className={s.chips}>
+          <div className={box}>
+            <span className={boxTitle}>Crew notes · sent to the hospital</span>
+            <div className={chips}>
               {NOTES.map((n) => (
                 <Chip key={n} on={c.notes.includes(n)} onClick={() => toggleNote(n)}>
                   {n}
@@ -204,10 +212,10 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
               ))}
             </div>
           </div>
-          <Button variant="green" size="lg" block onClick={() => run(() => api.arrived(c.id))}>
+          <Button variant="green" size="lg" block className={wrapText} onClick={() => run(() => api.arrived(c.id))}>
             Arrived · hand over
           </Button>
-          <Button variant="outlineRed" onClick={() => run(() => api.rebook(c.id))}>
+          <Button variant="outlineRed" className={cx(tap, wrapText)} onClick={() => run(() => api.rebook(c.id))}>
             Need another hospital
           </Button>
         </>
@@ -217,13 +225,21 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
   );
 }
 
-/** Send this phone's GPS as the ambulance position (only for the test drive). */
+/**
+ * Send this phone's GPS as the ambulance position (only for the test drive).
+ *
+ * The choice is kept on this device for each ambulance, so it survives a reload or a switch to
+ * another ambulance and back. Sharing runs while this screen is open; when it closes the server
+ * hands the ambulance back to the simulator after 20 s, and turning it off does so at once.
+ */
 function GpsShare({ aid }: { aid: string }) {
-  const [on, setOn] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
+  const [on, setOn] = useStoredFlag(`gh.gpsShare.${aid}`);
+  const [status, setStatus] = useState<{ bad: boolean; text: string } | null>(null);
   const lastSent = useRef(0);
+
   useEffect(() => {
     if (!on || !('geolocation' in navigator)) return;
+    let alive = true;
     const id = navigator.geolocation.watchPosition(
       (p) => {
         const t = Date.now();
@@ -231,22 +247,48 @@ function GpsShare({ aid }: { aid: string }) {
         lastSent.current = t;
         api
           .ambulanceLocation(aid, p.coords.latitude, p.coords.longitude)
-          .then(() => setLast(new Date().toLocaleTimeString()))
-          .catch((e: unknown) => setLast(e instanceof ApiError ? e.message : 'not sent (no network)'));
+          .then(() => alive && setStatus({ bad: false, text: `Sharing · last update ${new Date().toLocaleTimeString()}` }))
+          .catch((e: unknown) => {
+            if (!alive) return;
+            if (e instanceof ApiError && e.status === 409) setOn(false); // off the demo highway: stop asking
+            setStatus({ bad: true, text: e instanceof ApiError ? e.message : 'Not sent (no network). Trying again.' });
+          });
       },
-      (e) => setLast(e.message),
+      (e) => {
+        if (!alive) return;
+        if (e.code === e.PERMISSION_DENIED) setOn(false);
+        setStatus({ bad: true, text: e.code === e.PERMISSION_DENIED ? 'Location is blocked for this site. Allow it in the browser to share GPS.' : e.message });
+      },
       { enableHighAccuracy: true, maximumAge: 2000 },
     );
-    return () => navigator.geolocation.clearWatch(id);
-  }, [on, aid]);
+    return () => {
+      alive = false;
+      navigator.geolocation.clearWatch(id);
+    };
+  }, [on, aid, setOn]);
+
+  const change = (v: boolean) => {
+    lastSent.current = 0;
+    if (v && !('geolocation' in navigator)) {
+      setStatus({ bad: true, text: 'This device has no GPS.' });
+      return;
+    }
+    setOn(v);
+    setStatus(v ? { bad: false, text: 'Waiting for the first GPS fix…' } : null);
+    if (!v) api.ambulanceGpsOff(aid).catch(() => undefined); // if this fails, the server stops by itself after 20 s
+  };
+
   return (
-    <div className={s.box}>
-      <Toggle checked={on} onChange={setOn}>
+    <div className={cx(box, toggleTap)}>
+      <Toggle checked={on} onChange={change}>
         Share this phone&apos;s GPS as {aid}
       </Toggle>
-      <p className={s.small}>
-        For the test drive only. Off: the simulator moves the ambulance along its route.{last ? ` Last update: ${last}.` : ''}
+      <p className={small}>
+        For the test drive only, with this phone in {aid} on the demo highway. Stays on for {aid} on this device until you
+        turn it off. Off: the simulator drives the ambulance.
       </p>
+      {on && status && <p className={cx(smallBase, status.bad ? 'text-red' : 'text-green')}>{status.text}</p>}
+      {!on && status?.bad && <p className={cx(smallBase, 'text-red')}>{status.text}</p>}
     </div>
   );
 }

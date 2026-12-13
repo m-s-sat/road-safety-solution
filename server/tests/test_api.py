@@ -95,3 +95,12 @@ def test_live_test_and_autopilot_endpoints() -> None:
         # simulation is off in these tests, so the autopilot cannot start
         assert client.post("/api/sim/autopilot", json={"on": True}).status_code == 409
         assert client.post("/api/sim/autopilot", json={"speed": 50}).status_code == 422
+
+
+def test_gps_sharing_endpoints() -> None:
+    with make_client() as client:
+        far = client.post("/api/ambulances/AMB-12/location", json={"lat": 24.9, "lon": 84.18})
+        assert far.status_code == 409 and "demo highway" in far.json()["detail"]
+        off = client.delete("/api/ambulances/AMB-12/location")
+        assert off.status_code == 200 and off.json()["gps_live"] is False
+        assert client.delete("/api/ambulances/AMB-99/location").status_code == 404

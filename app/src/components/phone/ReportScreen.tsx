@@ -12,8 +12,22 @@ import { t, type Key } from '@/lib/i18n';
 import { useLive } from '@/lib/live-store';
 import { flushOutbox, queuedCount, sendReport } from '@/lib/outbox';
 import type { Answers, Direction } from '@/lib/types';
+import { cx } from '@/lib/cx';
 import { LocationLine } from './LocationLine';
-import s from './phone.module.css';
+import { box, boxTitle, h1, hero, kicker, pair, small, statusTitle, sub, tap } from './styles';
+
+/** A Yes / No / Don't know answer: same shape, colour shows the choice. */
+const ynBtn =
+  'min-h-[46px] rounded-card-sm border px-1 text-[14px] leading-tight font-bold transition-[background-color,border-color,color] duration-[120ms]';
+const ynOff = 'border-line-2 bg-bg-2';
+/** Direction buttons: two columns, text left, wraps on a narrow phone. */
+const dirBtn = 'min-h-[52px] rounded-card-sm border px-2.5 py-1.5 text-left text-[13px] font-semibold wrap-break-word';
+const dirOff = 'border-line-2 bg-bg-2';
+const dirOn = 'border-cyan bg-(--cyan-soft) text-cyan';
+/** One of the two figures on the "help is coming" card. */
+const cell = 'min-w-0 rounded-card-sm border border-line bg-bg-2 p-2.5 text-left wrap-break-word';
+const cellValue = 'block font-mono text-[17px] leading-[normal] font-bold';
+const cellLabel = 'text-[11.5px] text-muted';
 
 type Tri = boolean | null | undefined; // undefined = not answered yet, null = don't know
 
@@ -26,16 +40,34 @@ const QUESTIONS: { key: keyof Answers; label: Key }[] = [
 
 function YesNo({ label, value, onChange, lang }: { label: string; value: Tri; onChange: (v: boolean | null) => void; lang: Lang }) {
   return (
-    <div className={s.q} role="radiogroup" aria-label={label}>
-      <span className={s.qLabel}>{label}</span>
-      <div className={s.yn}>
-        <button type="button" role="radio" aria-checked={value === true} className={`${s.ynBtn} ${value === true ? s.ynYes : ''}`} onClick={() => onChange(true)}>
+    <div className="grid gap-2" role="radiogroup" aria-label={label}>
+      <span className="text-[15px] font-bold">{label}</span>
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === true}
+          className={cx(ynBtn, value === true ? 'border-green bg-(--green-soft) text-green' : ynOff)}
+          onClick={() => onChange(true)}
+        >
           {t('yes', lang)}
         </button>
-        <button type="button" role="radio" aria-checked={value === false} className={`${s.ynBtn} ${value === false ? s.ynNo : ''}`} onClick={() => onChange(false)}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === false}
+          className={cx(ynBtn, value === false ? 'border-red bg-(--red-soft) text-red' : ynOff)}
+          onClick={() => onChange(false)}
+        >
           {t('no', lang)}
         </button>
-        <button type="button" role="radio" aria-checked={value === null} className={`${s.ynBtn} ${value === null ? s.ynUnknown : ''}`} onClick={() => onChange(null)}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === null}
+          className={cx(ynBtn, value === null ? 'border-muted bg-[rgba(154,168,196,0.14)]' : ynOff)}
+          onClick={() => onChange(null)}
+        >
           {t('dontKnow', lang)}
         </button>
       </div>
@@ -113,28 +145,28 @@ export function ReportScreen() {
   if (caseId) {
     return (
       <PhoneShell title={t('report', lang)} right={langSwitch}>
-        <div className={s.status}>
+        <div className="grid justify-items-center gap-3 rounded-card border border-line bg-panel bg-[radial-gradient(120%_90%_at_50%_0%,rgba(52,211,153,0.12),transparent_60%)] px-3.5 py-[18px] text-center">
           <Pill tone="green" dot pulse>
             {caseId} · sent
           </Pill>
-          <div className={s.statusTitle}>{t('helpComing', lang)}</div>
+          <div className={statusTitle}>{t('helpComing', lang)}</div>
           {c ? (
             <>
               <Pill tone={SEVERITY[c.severity].tone}>{SEVERITY[c.severity].label}</Pill>
-              <div className={s.pair}>
-                <div className={s.cell}>
-                  <b>{amb?.eta_s != null && c.status === 'en_route' ? mmss(amb.eta_s) : c.ambulance_id ? '…' : '–'}</b>
-                  <span>{c.ambulance_id ? `${c.ambulance_id} on the way` : 'Finding the fastest ambulance'}</span>
+              <div className={pair}>
+                <div className={cell}>
+                  <b className={cellValue}>{amb?.eta_s != null && c.status === 'en_route' ? mmss(amb.eta_s) : c.ambulance_id ? '…' : '–'}</b>
+                  <span className={cellLabel}>{c.ambulance_id ? `${c.ambulance_id} on the way` : 'Finding the fastest ambulance'}</span>
                 </div>
-                <div className={s.cell}>
-                  <b>{hosp ? '✓' : '…'}</b>
-                  <span>{hosp ? `Bed held · ${hosp.name}` : 'Asking hospitals'}</span>
+                <div className={cell}>
+                  <b className={cellValue}>{hosp ? '✓' : '…'}</b>
+                  <span className={cellLabel}>{hosp ? `Bed held · ${hosp.name}` : 'Asking hospitals'}</span>
                 </div>
               </div>
-              <p className={s.small}>Reported {mmss(now - c.created_at)} ago. {t('noReply', lang)}</p>
+              <p className={small}>Reported {mmss(now - c.created_at)} ago. {t('noReply', lang)}</p>
             </>
           ) : (
-            <p className={s.sub}>Waiting for the live update…</p>
+            <p className={sub}>Waiting for the live update…</p>
           )}
         </div>
         <Link href={`/alert?case=${caseId}`}>
@@ -142,36 +174,44 @@ export function ReportScreen() {
             Open first-aid steps →
           </Button>
         </Link>
-        <Button onClick={() => setCaseId(null)}>Report another crash</Button>
+        <Button className={tap} onClick={() => setCaseId(null)}>
+          Report another crash
+        </Button>
       </PhoneShell>
     );
   }
 
   return (
     <PhoneShell title={t('report', lang)} right={langSwitch}>
-      <div className={s.hero}>
-        <span className={s.kicker}>Anyone at the scene</span>
-        <h1 className={s.h1}>{t('report', lang)}</h1>
-        <p className={s.sub}>Four quick taps. “Don&apos;t know” is fine. Your location goes with it.</p>
+      <div className={hero}>
+        <span className={cx(kicker, 'text-amber')}>Anyone at the scene</span>
+        <h1 className={h1}>{t('report', lang)}</h1>
+        <p className={sub}>Four quick taps. “Don&apos;t know” is fine. Your location goes with it.</p>
       </div>
 
-      <div className={s.box}>
-        <span className={s.boxTitle}>{t('where', lang)}</span>
+      <div className={box}>
+        <span className={boxTitle}>{t('where', lang)}</span>
         <LocationLine geo={geo} real={real} setReal={setReal} />
-        <span className={s.qLabel} style={{ fontSize: 14 }}>
-          {t('whichWay', lang)}
-        </span>
-        <div className={s.dir}>
-          <button type="button" className={`${s.dirBtn} ${dir === 'N' ? s.dirOn : ''}`} onClick={() => setDir(dir === 'N' ? null : 'N')}>
+        <span className="text-[14px] font-bold">{t('whichWay', lang)}</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            className={cx(dirBtn, dir === 'N' ? dirOn : dirOff)}
+            onClick={() => setDir(dir === 'N' ? null : 'N')}
+          >
             ↑ {t('north', lang)}
           </button>
-          <button type="button" className={`${s.dirBtn} ${dir === 'S' ? s.dirOn : ''}`} onClick={() => setDir(dir === 'S' ? null : 'S')}>
+          <button
+            type="button"
+            className={cx(dirBtn, dir === 'S' ? dirOn : dirOff)}
+            onClick={() => setDir(dir === 'S' ? null : 'S')}
+          >
             ↓ {t('south', lang)}
           </button>
         </div>
       </div>
 
-      <div className={s.box}>
+      <div className={box}>
         {QUESTIONS.map((q) => (
           <YesNo key={q.key} label={t(q.label, lang)} lang={lang} value={ans[q.key]} onChange={(v) => setAns({ ...ans, [q.key]: v })} />
         ))}
@@ -188,11 +228,13 @@ export function ReportScreen() {
         {sending ? 'Sending…' : t('send', lang)}
       </Button>
       {config.smsFallbackNumber && (
-        <a href={`sms:${config.smsFallbackNumber}?body=${smsBody}`} style={{ display: 'block' }}>
-          <Button block>No data? Send by SMS instead</Button>
+        <a href={`sms:${config.smsFallbackNumber}?body=${smsBody}`} className="block">
+          <Button block className={tap}>
+            No data? Send by SMS instead
+          </Button>
         </a>
       )}
-      <p className={s.small}>
+      <p className={small}>
         Severity is set by fixed rules ({live.rules?.triage ?? 'triage rules'}), not by AI. {config.demoMode && 'Demo mode: nothing here calls 112.'}
       </p>
     </PhoneShell>

@@ -9,9 +9,9 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'sw
 const jet = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jet', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'GoldenHour · crash response', template: '%s · GoldenHour' },
+  title: { default: 'Crash2Care · from crash to care', template: '%s · Crash2Care' },
   description: 'Road crash response prototype: ambulance and hospital booked together, nearby people guided. All data simulated.',
-  applicationName: 'GoldenHour',
+  applicationName: 'Crash2Care',
 };
 
 export const viewport: Viewport = {

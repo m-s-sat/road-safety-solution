@@ -4,21 +4,29 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Segmented } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import { cx } from '@/lib/cx';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
 import type { Case } from '@/lib/types';
-import s from './sim.module.css';
 
-const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+/* the case kind tag: a dashed violet SIMULATED tag or a solid green LIVE TEST tag */
+const kind = 'inline-flex items-center gap-[5px] rounded-[7px] font-mono leading-[normal] font-bold tracking-[0.08em] whitespace-nowrap';
+const kindSim = 'border border-dashed border-violet/60 bg-(--violet-soft) text-violet';
+const kindLive = 'bg-green text-[#062015] shadow-[0_0_14px_rgba(52,211,153,0.45)]';
+const kindSize = (small?: boolean) => (small ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-[9px] py-[3px] text-[10.5px]');
+
+const err = 'text-xs text-red';
+/* the small uppercase label over a control in the simulation bar */
+const optLabel = 'font-mono text-[10.5px] leading-[normal] font-semibold tracking-[0.06em] text-dim uppercase';
 
 /** "LIVE TEST" or "SIMULATED": every case says which it is, everywhere. */
 export function CaseKind({ c, small }: { c: Pick<Case, 'sim'>; small?: boolean }) {
   return c.sim ? (
-    <span className={cx(s.kind, s.kindSim, small && s.kindSm)} title="Made by the simulator, which plays every role">
+    <span className={cx(kind, kindSim, kindSize(small))} title="Made by the simulator, which plays every role">
       ◆ SIMULATED
     </span>
   ) : (
-    <span className={cx(s.kind, s.kindLive, small && s.kindSm)} title="Started by a person; the team plays AMB-12 and the hospital desk">
+    <span className={cx(kind, kindLive, kindSize(small))} title="Started by a person; the team plays AMB-12 and the hospital desk">
       ● LIVE TEST
     </span>
   );
@@ -48,12 +56,15 @@ export function AutopilotPill() {
   return (
     <button
       type="button"
-      className={cx(s.pill, ap.on && s.pillOn)}
+      className={cx(
+        'inline-flex min-h-10 items-center gap-2 rounded-full border px-3 py-[7px] font-body text-[12.5px] leading-[normal] font-semibold whitespace-nowrap transition-colors duration-150 hover:border-amber hover:text-text lg:min-h-0',
+        ap.on ? 'border-green/60 bg-(--green-soft) text-text' : 'border-line-2 bg-panel text-muted',
+      )}
       onClick={toggle}
       disabled={busy}
       title={ap.on ? 'Autopilot is running the whole story. Click to stop.' : 'Run the whole story by itself: crashes, ambulances, hospitals, people'}
     >
-      <span className={s.pillDot} aria-hidden />
+      <span className={cx('size-2 shrink-0 rounded-full', ap.on ? 'animate-[blink_1.2s_ease-in-out_infinite] bg-green' : 'bg-dim')} aria-hidden />
       {ap.on ? <>Autopilot · {text}</> : <>▶ Autopilot</>}
     </button>
   );
@@ -79,11 +90,11 @@ export function LiveTestButton({ size = 'md', onStarted }: { size?: 'sm' | 'md' 
     }
   };
   return (
-    <span className={s.liveBtnWrap}>
+    <span className="inline-grid gap-1">
       <Button variant="green" size={size} onClick={start} disabled={busy || live.status !== 'live'} title="A real case: you play the driver phone and the hospital desk">
         ● Start a live test case
       </Button>
-      {error && <small className={s.err}>{error}</small>}
+      {error && <small className={err}>{error}</small>}
     </span>
   );
 }
@@ -99,6 +110,12 @@ const SPEED = [
   { value: '4', label: '4×' },
   { value: '8', label: '8×' },
 ];
+
+/* the simulation bar: stacked on phones and tablets, three columns from xl */
+const bar =
+  'grid grid-cols-[minmax(0,1fr)] items-center gap-x-6 gap-y-4 rounded-card border bg-panel px-3.5 py-3.5 sm:px-[18px] sm:py-4 xl:grid-cols-[minmax(280px,1.3fr)_auto_auto]';
+const barOff = 'border-line bg-[linear-gradient(100deg,rgba(255,176,32,0.08),rgba(45,212,239,0.05)_60%,transparent)]';
+const barOn = 'border-green/45 bg-[linear-gradient(100deg,rgba(52,211,153,0.1),rgba(45,212,239,0.05)_60%,transparent)]';
 
 /** Full simulation controls: autopilot, how often, how fast, one crash, or a live test. */
 export function SimBar({ onCase }: { onCase?: (c: Case) => void }) {
@@ -122,7 +139,7 @@ export function SimBar({ onCase }: { onCase?: (c: Case) => void }) {
 
   if (!ap) {
     return (
-      <div className={s.bar}>
+      <div className={cx(bar, barOff)}>
         <span className="muted">Simulation is switched off on the server (SIM_ENABLED=false). Live test cases still work.</span>
         <LiveTestButton onStarted={onCase} />
       </div>
@@ -130,37 +147,37 @@ export function SimBar({ onCase }: { onCase?: (c: Case) => void }) {
   }
 
   return (
-    <div className={cx(s.bar, ap.on && s.barOn)}>
-      <div className={s.barMain}>
+    <div className={cx(bar, ap.on ? barOn : barOff)}>
+      <div className="flex min-w-0 flex-wrap items-center gap-3.5">
         <Button variant={ap.on ? 'danger' : 'primary'} size="lg" disabled={busy || live.status !== 'live'} onClick={() => run(() => api.autopilot({ on: !ap.on }))}>
           {ap.on ? '■ Stop autopilot' : '▶ Start autopilot'}
         </Button>
-        <div className={s.barText}>
-          <strong>{ap.on ? 'Autopilot is running the whole story' : 'Autopilot is off'}</strong>
-          <span>
+        <div className="grid min-w-0 flex-1 basis-[220px] gap-[3px]">
+          <strong className="font-display text-base">{ap.on ? 'Autopilot is running the whole story' : 'Autopilot is off'}</strong>
+          <span className="text-[12.5px] text-muted">
             {ap.on
               ? `${text} · ${ap.made} made so far · the simulator plays every driver, hospital and person nearby`
               : 'Press start: a simulated crash every few seconds, and every role answers by itself.'}
           </span>
         </div>
       </div>
-      <div className={s.barOpts}>
-        <label className={s.opt}>
-          <span>New crash every</span>
+      <div className="flex flex-wrap gap-4">
+        <label className="grid gap-[5px]">
+          <span className={optLabel}>New crash every</span>
           <Segmented label="New crash every" value={String(ap.every_s) as '30'} options={EVERY} onChange={(v) => run(() => api.autopilot({ every_s: Number(v) }))} />
         </label>
-        <label className={s.opt}>
-          <span>Speed (vehicles, helpers)</span>
+        <label className="grid gap-[5px]">
+          <span className={optLabel}>Speed (vehicles, helpers)</span>
           <Segmented label="Simulation speed" value={String(ap.speed) as '4'} options={SPEED} onChange={(v) => run(() => api.autopilot({ speed: Number(v) }))} />
         </label>
       </div>
-      <div className={s.barActions}>
+      <div className="flex flex-wrap justify-start gap-2.5 xl:justify-end">
         <Button variant="ghost" disabled={busy || live.status !== 'live'} onClick={() => run(api.simulateCrash)}>
           ⚡ One simulated crash
         </Button>
         <LiveTestButton onStarted={onCase} />
       </div>
-      {error && <small className={s.err}>{error}</small>}
+      {error && <small className={err}>{error}</small>}
     </div>
   );
 }

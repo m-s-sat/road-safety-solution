@@ -1,104 +1,410 @@
+@import 'tailwindcss';
+
+/* Role classes are often built at runtime (`tone-${link.tone}`), which Tailwind cannot see in
+   the code, so all seven are always generated. */
+@source inline('tone-{brand,amber,blue,cyan,green,red,violet}');
+
+/* ======================================================================================
+   Crash2Care design tokens. Tailwind turns each one into utilities:
+     colours   bg-bg bg-panel bg-panel-2 border-line text-muted text-amber bg-cyan/15 …
+     role tone text-tone bg-tone/15 border-tone (the colour of the screen's role, see below)
+     fonts     font-display font-body font-mono
+     radius    rounded-card (18px) rounded-card-sm (12px)
+     shadow    shadow-card
+     motion    animate-pulse-soft animate-blink animate-radar animate-breathe animate-ping
+               entrances animate-rise animate-fade-in animate-pop, stagger (children one by one)
+               hover     lift (cards and tiles you can click), sheen (light sweep on solid buttons)
+               easing    ease-smooth (settles softly) ease-spring (small overshoot)
+   The same names stay available as CSS variables (var(--amber) …) for inline styles,
+   Leaflet markers (map.css) and canvas drawing.
+   ====================================================================================== */
+@theme {
+  --color-bg: #0a1020;
+  --color-bg-2: #0d1528;
+  --color-panel: #111a2e;
+  --color-panel-2: #16223b;
+  --color-line: #22304f;
+  --color-line-2: #2d3f66;
+  --color-text: #eaf0fb;
+  --color-muted: #9aa8c4;
+  --color-dim: #6b7a99;
+  --color-amber: #ffb020;
+  --color-cyan: #2dd4ef;
+  --color-red: #ff5a6a;
+  --color-green: #34d399;
+  --color-violet: #a78bfa;
+  --color-blue: #6ea8ff;
+
+  --font-display: var(--font-space), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jet), ui-monospace, monospace;
+
+  --radius-card: 18px;
+  --radius-card-sm: 12px;
+  --shadow-card: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
+
+  --breakpoint-xs: 26rem; /* 416px: larger phones */
+  --breakpoint-3xl: 102.5rem; /* 1640px: wide desktop */
+
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  --animate-blink: blink 1.2s steps(2, start) infinite;
+  --animate-radar: radar 1.8s ease-out infinite;
+  --animate-breathe: breathe 2.2s ease-in-out infinite;
+
+  /* Motion. Short and soft: things settle into place rather than bounce around.
+     Entrances fill "backwards", so nothing keeps a transform afterwards (a transform would
+     turn the element into the containing block of fixed menus and dialogs inside it). */
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-rise: rise 560ms var(--ease-smooth) backwards;
+  --animate-fade-in: fade-in 240ms ease-out backwards;
+  --animate-pop: pop 260ms var(--ease-smooth) backwards;
+  --animate-drop: drop 320ms var(--ease-smooth) backwards;
+  --animate-heartbeat: heartbeat 5s ease-in-out infinite;
+
+  @keyframes pulse-soft {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @keyframes radar {
+    0% {
+      box-shadow: 0 0 0 0 rgba(45, 212, 239, 0.35);
+    }
+    100% {
+      box-shadow: 0 0 0 26px rgba(45, 212, 239, 0);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      box-shadow: 0 0 0 1px var(--tone), 0 0 22px -6px var(--tone);
+    }
+  }
+}
+
+/* The role colour set by a tone-* class on an ancestor. "inline" makes text-tone, bg-tone/15 …
+   read var(--tone) on the element itself, so each screen's own colour comes through. */
+@theme inline {
+  --color-tone: var(--tone);
+}
+
+/* Short names kept for inline styles, Leaflet markers and canvas code. Never reuse a name that
+   Tailwind's own theme has (such as --radius-sm or --shadow): that would change its classes. */
 :root {
-  --bg: #0a1020;
-  --bg-2: #0d1528;
-  --panel: #111a2e;
-  --panel-2: #16223b;
-  --line: #22304f;
-  --line-2: #2d3f66;
-  --text: #eaf0fb;
-  --muted: #9aa8c4;
-  --dim: #6b7a99;
-  --amber: #ffb020;
-  --cyan: #2dd4ef;
-  --red: #ff5a6a;
-  --green: #34d399;
-  --violet: #a78bfa;
-  --blue: #6ea8ff;
+  --bg: var(--color-bg);
+  --bg-2: var(--color-bg-2);
+  --panel: var(--color-panel);
+  --panel-2: var(--color-panel-2);
+  --line: var(--color-line);
+  --line-2: var(--color-line-2);
+  --text: var(--color-text);
+  --muted: var(--color-muted);
+  --dim: var(--color-dim);
+  --amber: var(--color-amber);
+  --cyan: var(--color-cyan);
+  --red: var(--color-red);
+  --green: var(--color-green);
+  --violet: var(--color-violet);
+  --blue: var(--color-blue);
   --blue-soft: rgba(110, 168, 255, 0.14);
   --amber-soft: rgba(255, 176, 32, 0.14);
   --cyan-soft: rgba(45, 212, 239, 0.13);
   --red-soft: rgba(255, 90, 106, 0.14);
   --green-soft: rgba(52, 211, 153, 0.14);
   --violet-soft: rgba(167, 139, 250, 0.14);
-  --radius: 18px;
-  --radius-sm: 12px;
-  --shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
-  --font-display: var(--font-space), system-ui, sans-serif;
-  --font-body: var(--font-inter), system-ui, sans-serif;
-  --font-mono: var(--font-jet), ui-monospace, monospace;
+  --tone: var(--color-amber);
+  --tone-soft: var(--amber-soft);
   color-scheme: dark;
 }
 
-* {
-  box-sizing: border-box;
+/* Page defaults. In the base layer, so any utility class on an element wins over them. */
+@layer base {
+  html,
+  body {
+    color: var(--color-text);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+    background:
+      radial-gradient(1100px 520px at 8% -12%, rgba(45, 212, 239, 0.09), transparent 60%),
+      radial-gradient(900px 480px at 100% -6%, rgba(255, 176, 32, 0.07), transparent 60%),
+      var(--color-bg);
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* Tailwind's reset makes headings plain text; keep them bold unless a class says otherwise */
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 700;
+  }
+
+  /* Tailwind leaves buttons with the arrow cursor; this app expects the hand */
+  button:not(:disabled),
+  [role='button']:not(:disabled),
+  select:not(:disabled),
+  label:has(input[type='checkbox']) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-cyan);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--amber-soft);
+  }
 }
 
-html,
-body {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-body);
-  -webkit-font-smoothing: antialiased;
-}
-
-body {
-  min-height: 100dvh;
-  background:
-    radial-gradient(1100px 520px at 8% -12%, rgba(45, 212, 239, 0.09), transparent 60%),
-    radial-gradient(900px 480px at 100% -6%, rgba(255, 176, 32, 0.07), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-button,
-input,
-select {
-  font: inherit;
-  color: inherit;
-}
-
-h1,
-h2,
-h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  letter-spacing: -0.015em;
-}
-
-p {
-  margin: 0;
-}
-
-.mono {
+/* helpers used across screens */
+@utility mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.muted {
-  color: var(--muted);
+@utility muted {
+  color: var(--color-muted);
 }
 
-:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 2px;
+/* role colours: every screen keeps one colour everywhere (menu, headings, map).
+   Put tone-* on a wrapper, then use text-tone, bg-tone/15, border-tone inside it. */
+@utility tone-brand {
+  --tone: var(--color-amber);
+  --tone-soft: var(--amber-soft);
+}
+@utility tone-amber {
+  --tone: var(--color-amber);
+  --tone-soft: var(--amber-soft);
+}
+@utility tone-blue {
+  --tone: var(--color-blue);
+  --tone-soft: var(--blue-soft);
+}
+@utility tone-cyan {
+  --tone: var(--color-cyan);
+  --tone-soft: var(--cyan-soft);
+}
+@utility tone-green {
+  --tone: var(--color-green);
+  --tone-soft: var(--green-soft);
+}
+@utility tone-red {
+  --tone: var(--color-red);
+  --tone-soft: var(--red-soft);
+}
+@utility tone-violet {
+  --tone: var(--color-violet);
+  --tone-soft: var(--violet-soft);
 }
 
-/* role colours: every screen keeps one colour everywhere (menu, headings, map) */
-.tone-brand { --tone: var(--amber); --tone-soft: var(--amber-soft); }
-.tone-amber { --tone: var(--amber); --tone-soft: var(--amber-soft); }
-.tone-blue { --tone: var(--blue); --tone-soft: var(--blue-soft); }
-.tone-cyan { --tone: var(--cyan); --tone-soft: var(--cyan-soft); }
-.tone-green { --tone: var(--green); --tone-soft: var(--green-soft); }
-.tone-red { --tone: var(--red); --tone-soft: var(--red-soft); }
-.tone-violet { --tone: var(--violet); --tone-soft: var(--violet-soft); }
+/* ---------- motion helpers ---------- */
 
-::selection {
-  background: var(--amber-soft);
+/* keyframes kept outside @theme so they are always in the CSS (stagger and animate-[…] use them by name) */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+/* the logo's heartbeat line draws itself, rests, then runs off (path has pathLength="1") */
+@keyframes heartbeat {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  28%,
+  80% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes underline-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+}
+
+@keyframes spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.6);
+  }
+}
+
+/* Children arrive one after another: put it on a page's content column or a grid of cards. */
+@utility stagger {
+  & > * {
+    animation: rise 560ms var(--ease-smooth) backwards;
+  }
+  & > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  & > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  & > :nth-child(4) {
+    animation-delay: 180ms;
+  }
+  & > :nth-child(5) {
+    animation-delay: 240ms;
+  }
+  & > :nth-child(6) {
+    animation-delay: 300ms;
+  }
+  & > :nth-child(7) {
+    animation-delay: 350ms;
+  }
+  & > :nth-child(8) {
+    animation-delay: 400ms;
+  }
+  & > :nth-child(n + 9) {
+    animation-delay: 440ms;
+  }
+}
+
+/* Something you can click that looks like a card: it lifts and glows in its role colour.
+   Only on devices with a real pointer, so a tap on a phone does not leave it raised. */
+@utility lift {
+  transition:
+    transform 260ms var(--ease-smooth),
+    box-shadow 260ms var(--ease-smooth),
+    border-color 200ms ease,
+    background-color 200ms ease;
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-3px);
+      border-color: color-mix(in oklab, var(--tone) 45%, var(--color-line-2));
+      box-shadow:
+        0 22px 44px -26px color-mix(in oklab, var(--tone) 70%, transparent),
+        var(--shadow-card);
+    }
+  }
+  &:active {
+    transform: translateY(-1px);
+    transition-duration: 80ms;
+  }
+}
+
+/* A soft band of light sweeps across a solid button on hover. */
+@utility sheen {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.4) 50%, transparent 70%);
+    transform: translateX(-130%);
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled)::after {
+      transform: translateX(130%);
+      transition: transform 800ms var(--ease-smooth);
+    }
+  }
+}
+
+/* ---------- page transitions (React <ViewTransition>, see components/layout/PageTransition) ----------
+   Changing screens: the old page fades out, the new one rises into place. The navbar is named
+   site-header and stays still, so it reads as the fixed frame the content moves within. */
+::view-transition {
+  pointer-events: none; /* clicks during the 0.4 s go to the live page */
+}
+
+::view-transition-old(.page) {
+  animation: 150ms ease-in both vt-fade-out;
+}
+
+::view-transition-new(.page) {
+  animation: 420ms var(--ease-smooth) 60ms both vt-rise-in;
+}
+
+/* parts that stay still: the navbar, and the phone frame's header, tab bar and side links */
+::view-transition-group(site-header),
+::view-transition-group(phone-header),
+::view-transition-group(phone-tabs),
+::view-transition-group(phone-aside) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-header),
+::view-transition-old(phone-header),
+::view-transition-old(phone-tabs),
+::view-transition-old(phone-aside) {
+  display: none;
+}
+
+::view-transition-new(site-header),
+::view-transition-new(phone-header),
+::view-transition-new(phone-tabs),
+::view-transition-new(phone-aside) {
+  animation: none;
+}
+
+/* the phone frame stays where it is; its screen cross-fades */
+::view-transition-group(phone-frame) {
+  animation-duration: 0s;
+}
+
+::view-transition-old(phone-frame) {
+  animation: 160ms ease-in both vt-fade-out;
+}
+
+::view-transition-new(phone-frame) {
+  animation: 300ms ease-out 60ms both fade-in;
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -107,6 +413,12 @@ p {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
 
