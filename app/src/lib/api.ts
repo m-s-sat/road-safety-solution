@@ -1,5 +1,5 @@
 import { config } from './config';
-import type { Answers, Autopilot, Case, Direction, FirstAidCard, Health, Helper, Hospital, Planning, Severity, Slot } from './types';
+import type { Answers, Autopilot, Case, Direction, FirstAidCard, Health, Helper, Hospital, Planning, Severity, Slot, Traffic } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -58,6 +58,10 @@ export const api = {
   notes: (caseId: string, notes: string[]) => call<Case>(`/api/cases/${caseId}/notes`, { notes }),
   rebook: (caseId: string) => call<Case>(`/api/cases/${caseId}/rebook`, {}),
   planning: (slot: Slot) => call<Planning>(`/api/planning?slot=${slot}`),
+  /** The operator marks a stretch slow or closed; routes change at once. */
+  addRoadworks: (w: { side: Direction; from_km: number; to_km: number; kind: 'slow' | 'closed'; minutes: number }) =>
+    call<Traffic>('/api/roadworks', w),
+  clearRoadworks: (id: string) => call<Traffic>(`/api/roadworks/${id}`, undefined, 'DELETE'),
   /** Only after the operator confirmed it. Sends the camera id and score, never video. */
   cameraCrash: (cameraId: string, score: number) => call<Case>(`/api/cameras/${cameraId}/crash`, { score }),
 

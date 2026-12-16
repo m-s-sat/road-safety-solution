@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PhoneShell } from '@/components/layout/PhoneShell';
 import { CaseKind } from '@/components/sim/SimControls';
 import { LiveMap } from '@/components/map/LiveMap';
-import { AmbulanceLayer, CaseLayer, GateLayer, HospitalLayer, RoadLayer, RouteLine } from '@/components/map/layers';
+import { AmbulanceLayer, CaseLayer, GateLayer, HospitalLayer, RoadLayer, RoadworksLayer, RouteLine } from '@/components/map/layers';
 import { Button, Chip, Empty, Notice, Pill, Ring, Toggle } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { cx } from '@/lib/cx';
@@ -141,8 +141,11 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
 
 function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
   const live = useLive();
+  const now = useNow(1000) + live.offset;
   const amb = live.ambulances[aid];
   const hosp = c.hospital_id ? live.hospitals[c.hospital_id] : null;
+  // a closed road changed this ambulance's route in the last 3 minutes
+  const rerouted = c.rerouted && c.rerouted.ambulance_id === aid && now - c.rerouted.at < 180 ? c.rerouted : null;
   const toHospital = c.status === 'to_hospital';
   const st = CASE_STATUS[c.status];
   const sev = SEVERITY[c.severity];
@@ -168,6 +171,12 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
         <span className="mono muted">{c.id}</span>
       </div>
 
+      {rerouted && (
+        <Notice tone="red">
+          ⛔ Road closed ahead · route changed to go around it
+        </Notice>
+      )}
+
       <div className={box}>
         <span className={boxTitle}>{toHospital ? `To ${hosp?.name ?? 'hospital'}` : 'To the crash'}</span>
         {/* the bed pill may hold a long hospital name: let it drop below and wrap */}
@@ -189,6 +198,7 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
 
       <LiveMap className={cx(mapFrame, 'h-[42vh] min-h-[260px] max-h-[420px]')} fit={fit} fitKey={`${c.id}-${c.status}`} maxFitZoom={15}>
         <RoadLayer road={live.road} />
+        <RoadworksLayer works={live.traffic?.roadworks ?? []} />
         <GateLayer gates={live.gates} />
         <RouteLine points={route} tone={toHospital ? 'green' : 'cyan'} />
         <HospitalLayer hospitals={hospitals} marks={{ ...(c.hospital_id ? { [c.hospital_id]: 'held' as const } : {}), ...(c.skipped ? { [c.skipped.id]: 'skipped' as const } : {}) }} />

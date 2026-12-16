@@ -18,13 +18,13 @@ class EngineConfig:
 
     # response rules
     ambulance_accept_timeout_s: float = 60.0
-    hospital_reply_timeout_s: float = 120.0
+    hospital_reply_timeout_s: float = 90.0  # per hospital: they are asked one at a time
     hospital_candidates: int = 10
-    hospital_batch_size: int = 3
     ambulance_candidates: int = 8
     alert_radius_m: float = 2000.0
     no_ambulance_retry_s: float = 30.0
     cover_limit_s: float = 600.0
+    traffic_slot: str | None = None  # None: follow the clock in India; tests pin a slot
     public_app_url: str = "http://localhost:3000"
 
     # simulation

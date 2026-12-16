@@ -104,3 +104,43 @@ def test_gps_sharing_endpoints() -> None:
         off = client.delete("/api/ambulances/AMB-12/location")
         assert off.status_code == 200 and off.json()["gps_live"] is False
         assert client.delete("/api/ambulances/AMB-99/location").status_code == 404
+
+
+def test_hospital_no_needs_a_reason_and_other_needs_a_note() -> None:
+    with make_client() as c:
+        lat, lon = c.get("/api/state").json()["road"]["N"][100]
+        case = c.post("/api/cases", json={"lat": lat, "lon": lon, "direction": "N"}).json()
+        hid = case["asks"][0]["hospital_id"]
+        url = f"/api/hospitals/{hid}/respond"
+        assert c.post(url, json={"case_id": case["id"], "accept": False}).status_code == 422
+        assert c.post(url, json={"case_id": case["id"], "accept": False, "reason": "Other"}).status_code == 422
+        r = c.post(url, json={"case_id": case["id"], "accept": False, "reason": "Other: lift out of order"})
+        assert r.status_code == 200
+        asks = r.json()["asks"]
+        assert asks[0]["reason"] == "Other: lift out of order" and asks[1]["status"] == "pending"
+
+
+def test_roadworks_endpoints() -> None:
+    with make_client() as c:
+        state = c.get("/api/state").json()
+        assert state["traffic"]["sim"] is True and state["traffic"]["slot"] == "night"
+        assert state["rules"]["hospital_one_at_a_time"] is True
+        r = c.post("/api/roadworks", json={"side": "N", "from_km": 342, "to_km": 344, "kind": "closed", "minutes": 30})
+        assert r.status_code == 201
+        works = r.json()["roadworks"]
+        assert len(works) == 1 and works[0]["kind"] == "closed" and len(works[0]["line"]) > 2
+        assert c.get("/api/traffic").json()["version"] > state["traffic"]["version"]
+        bad = c.post("/api/roadworks", json={"side": "N", "from_km": 342, "to_km": 342.1})
+        assert bad.status_code == 422
+        assert c.delete(f"/api/roadworks/{works[0]['id']}").json()["roadworks"] == []
+        assert c.delete(f"/api/roadworks/{works[0]['id']}").status_code == 404
+
+
+def test_reply_window_must_be_one_to_two_minutes() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    assert Settings(_env_file=None).hospital_reply_timeout_s == 90
+    for bad in (30, 200):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, hospital_reply_timeout_s=bad)

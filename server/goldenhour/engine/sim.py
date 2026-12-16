@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 AMBULANCE_DECLINE_REASONS = ("Vehicle issue", "Crew on a break", "Too far to reach fast")
-HOSPITAL_DECLINE_REASONS = ("CT not working", "No surgeon on duty", "No ICU bed")
+HOSPITAL_DECLINE_REASONS = ("CT not working", "No surgeon on duty", "No ICU bed", "Other: blood bank out of O negative")
 SIM_PHONE = "sim-phone-"
 MAX_HELPER_ROAD_M = 3000.0  # a simulated person goes only if the scene is this close by road
 SPEEDS = (1.0, 2.0, 4.0, 8.0)
@@ -86,6 +86,7 @@ class Simulator:
             try:
                 self.step(tick)
                 self.e.expire_gps()
+                self.e.refresh_weights()  # new time slot, or roadworks that ended
                 self.autopilot_tick()
             except Exception:
                 log.exception("simulation step failed")

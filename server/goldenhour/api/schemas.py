@@ -44,6 +44,14 @@ class ReplyIn(BaseModel):
     reason: str | None = Field(default=None, max_length=120)
 
 
+class RoadworksIn(BaseModel):
+    side: Literal["N", "S"]
+    from_km: float = Field(ge=0, le=2000)
+    to_km: float = Field(ge=0, le=2000)
+    kind: Literal["slow", "closed"] = "closed"
+    minutes: float = Field(default=120, ge=1, le=1440)
+
+
 class LocationIn(BaseModel):
     lat: float = Lat
     lon: float = Lon

@@ -30,6 +30,8 @@ export interface HospitalRecord {
   no: number;
   expired: number;
   full_but_free: number;
+  /** decline reason -> how often ("Other: …" counts as "Other") */
+  reasons: Record<string, number>;
   avg_reply_s: number | null;
 }
 
@@ -66,7 +68,8 @@ export interface Ask {
   hospital_id: string;
   name: string;
   eta_s: number;
-  batch: number;
+  /** 1 for the first hospital asked on this case, 2 for the next… (one at a time) */
+  seq: number;
   sent_at: number;
   deadline: number;
   status: AskStatus;
@@ -102,6 +105,13 @@ export interface Skipped {
   missing: string[];
 }
 
+export interface Rerouted {
+  at: number;
+  leg: 'scene' | 'hospital';
+  ambulance_id: string;
+  eta_s: number;
+}
+
 export interface Case {
   id: string;
   v: number;
@@ -126,6 +136,8 @@ export interface Case {
   route_hospital: LatLon[];
   eta_hospital_s: number | null;
   skipped: Skipped | null;
+  /** last time a closed road changed the ambulance's route */
+  rerouted: Rerouted | null;
   alerted: number;
   /** where the nearby-alert phone stands in demo mode: on the road 700 m before the crash */
   demo_spot: LatLon | null;
@@ -154,6 +166,27 @@ export interface Camera {
   sim: boolean;
 }
 
+export interface Roadworks {
+  id: string;
+  side: Direction;
+  from_km: number;
+  to_km: number;
+  kind: 'slow' | 'closed';
+  /** server time it ends */
+  until: number;
+  sim: boolean;
+  line: LatLon[];
+}
+
+/** Drive times: base x traffic (simulated, by time slot) x roadworks. */
+export interface Traffic {
+  slot: Slot | null;
+  version: number;
+  sim: boolean;
+  factors: Record<string, number>;
+  roadworks: Roadworks[];
+}
+
 export interface DeadZone {
   from_km: number;
   to_km: number;
@@ -172,7 +205,7 @@ export interface Rules {
   ambulance_accept_s: number;
   hospital_reply_s: number;
   hospital_candidates: number;
-  hospital_batch: number;
+  hospital_one_at_a_time: boolean;
   alert_radius_m: number;
   triage: string;
 }
@@ -196,6 +229,7 @@ export interface Snapshot {
   gates: Gate[];
   dead_zones: DeadZone[];
   cameras: Camera[];
+  traffic?: Traffic;
   ambulances: Ambulance[];
   hospitals: Hospital[];
   cases: Case[];
@@ -263,4 +297,5 @@ export type LiveMsg =
   | { kind: 'ambulance'; data: Ambulance; now: number }
   | { kind: 'hospital'; data: Hospital; now: number }
   | { kind: 'report'; data: Report; now: number }
-  | { kind: 'sim'; data: Autopilot; now: number };
+  | { kind: 'sim'; data: Autopilot; now: number }
+  | { kind: 'traffic'; data: Traffic; now: number };

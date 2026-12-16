@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from .cache import LRUCache
 from .geo import M_PER_DEG_LAT, haversine_m, rounded
-from .graph import AMBULANCE
+from .graph import AMBULANCE, Weights
+from .traffic import build_weights
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -37,7 +38,8 @@ class CoveragePlanner:
       plus a sum over the new bits.
     * Greedy maximum coverage is within 63% of the best possible and runs in
       O(moves x ambulances x hotspots). OR-Tools can replace it for the exact answer.
-    Results are cached per slot (LRU).
+    * Drive times use that slot's (simulated) traffic, without today's roadworks, which
+      are temporary. So the result depends only on the slot and is cached per slot (LRU).
     """
 
     def __init__(self, engine: Engine) -> None:
@@ -90,6 +92,7 @@ class CoveragePlanner:
         e = self.e
         g = e.graph
         limit = e.cfg.cover_limit_s
+        traffic = Weights(-1, tuple(build_weights(g, slot)), slot)
         hs = self.hotspots(slot)
         nodes = [h["node"] for h in hs]
         weights = [h["weight"] for h in hs]
@@ -98,7 +101,7 @@ class CoveragePlanner:
 
         def reach(node: int) -> int:
             if node not in memo:
-                dist, _ = g.shortest_tree(node, AMBULANCE, targets=set(nodes), limit_s=limit)
+                dist, _ = g.shortest_tree(node, AMBULANCE, targets=set(nodes), limit_s=limit, weights=traffic)
                 memo[node] = sum(1 << i for i, n in enumerate(nodes) if dist.get(n, math.inf) <= limit)
             return memo[node]
 
@@ -106,7 +109,7 @@ class CoveragePlanner:
         plan = {a.id: g.snap(a.base) for a in ambs}
         home_zone: dict[str, set[int]] = {}
         for a in ambs:
-            dist, _ = g.shortest_tree(plan[a.id], AMBULANCE, reverse=True, limit_s=limit)
+            dist, _ = g.shortest_tree(plan[a.id], AMBULANCE, reverse=True, limit_s=limit, weights=traffic)
             home_zone[a.id] = {n for n, d in dist.items() if d <= limit}
 
         def covered(p: dict[str, int], skip: str | None = None) -> int:

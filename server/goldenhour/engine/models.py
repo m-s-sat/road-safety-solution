@@ -158,6 +158,13 @@ class Ambulance:
                 self.route, self.leg = None, None
                 self.version += 1
 
+    def ahead(self) -> tuple[str | None, str | None, list[LatLon]]:
+        """(case id, leg, route points still ahead) in one read."""
+        with self.lock:
+            if self.route is None:
+                return self.case_id, self.leg, []
+            return self.case_id, self.leg, self.route.remaining(self.progress_m)
+
     def gps_state(self) -> tuple[bool, float, LatLon, LatLon | None]:
         """(gps live, time of last fix, position, end of the current route) in one read."""
         with self.lock:
@@ -253,6 +260,7 @@ class Hospital:
         self.beds_total, self.beds_free = beds_total, beds_free
         self.holds: set[str] = set()
         self.asked = self.yes = self.no = self.expired = self.full_but_free = 0
+        self.reasons: dict[str, int] = {}  # decline reason -> how often
         self.reply_s_sum = 0.0
         self.replies = 0
         self.auto = True
@@ -307,7 +315,7 @@ class Hospital:
             self.asked += 1
             self.version += 1
 
-    def note_reply(self, outcome: str, reply_s: float | None, said_full: bool = False) -> None:
+    def note_reply(self, outcome: str, reply_s: float | None, said_full: bool = False, reason: str | None = None) -> None:
         with self.lock:
             if outcome == "yes":
                 self.yes += 1
@@ -315,6 +323,9 @@ class Hospital:
                 self.no += 1
                 if said_full and self.beds_free > 0:
                     self.full_but_free += 1
+                if reason:
+                    key = reason.split(":")[0].strip()[:40]  # "Other: lift broken" counts as "Other"
+                    self.reasons[key] = self.reasons.get(key, 0) + 1
             else:
                 self.expired += 1
             if reply_s is not None:
@@ -353,6 +364,7 @@ class Hospital:
                     "no": self.no,
                     "expired": self.expired,
                     "full_but_free": self.full_but_free,
+                    "reasons": dict(self.reasons),
                     "avg_reply_s": round(self.reply_s_sum / self.replies) if self.replies else None,
                 },
                 "auto": self.auto,
@@ -404,7 +416,7 @@ class Ask:
     hospital_id: str
     name: str
     eta_s: float
-    batch: int
+    seq: int  # 1 for the first hospital asked on this case, 2 for the next...
     sent_at: float
     deadline: float
     status: AskStatus = AskStatus.PENDING
@@ -416,7 +428,7 @@ class Ask:
             "hospital_id": self.hospital_id,
             "name": self.name,
             "eta_s": round(self.eta_s),
-            "batch": self.batch,
+            "seq": self.seq,
             "sent_at": self.sent_at,
             "deadline": self.deadline,
             "status": self.status.value,
@@ -501,6 +513,7 @@ class Case:
         self.eta_scene_s: float | None = None
         self.eta_hospital_s: float | None = None
         self.skipped: dict[str, Any] | None = None
+        self.rerouted: dict[str, Any] | None = None  # last time a closed road changed the route
         self.milestones: dict[str, float] = {}
         self.timeline: deque[tuple[float, str]] = deque(maxlen=40)
         # working state of the two loops (never sent to clients)
@@ -509,12 +522,11 @@ class Case:
         self.amb_tree: dict[int, int] = {}
         self.amb_nodes: dict[str, int] = {}
         self.offer_timer: TimerHandle | None = None
-        self.bed_plan: list[tuple[float, str]] = []
-        self.bed_cursor = 0
-        self.bed_batch = 0
+        self.bed_heap: list[tuple[float, float, str]] = []  # (order, eta, hospital): nearest first
+        self.bed_seq = 0  # number of the request now open (or last sent)
+        self.bed_declined: set[str] = set()  # said no or stayed silent: not asked again
+        self.bed_origin: int | None = None  # where the hospital drive times were measured from
         self.bed_timer: TimerHandle | None = None
-        self.hosp_tree: dict[int, int] = {}
-        self.hosp_nodes: dict[str, int] = {}
         # where the nearby-alert phone stands in demo mode: on the road before the crash
         self.demo_spot: LatLon | None = None
         self.version = 0
@@ -535,9 +547,11 @@ class Case:
             return self.offers[-1]
         return None
 
-    def pending_ask(self, hospital_id: str) -> Ask | None:
-        for a in self.asks:
-            if a.batch == self.bed_batch and a.hospital_id == hospital_id and a.status is AskStatus.PENDING:
+    def pending_ask(self, hospital_id: str | None = None) -> Ask | None:
+        """The one open bed request, if any (and if it went to that hospital)."""
+        if self.asks:
+            a = self.asks[-1]
+            if a.status is AskStatus.PENDING and a.seq == self.bed_seq and hospital_id in (None, a.hospital_id):
                 return a
         return None
 
@@ -573,6 +587,7 @@ class Case:
             "route_hospital": [rounded(p) for p in self.route_hospital],
             "eta_hospital_s": None if self.eta_hospital_s is None else round(self.eta_hospital_s),
             "skipped": self.skipped,
+            "rerouted": self.rerouted,
             "alerted": self.alerted,
             "demo_spot": rounded(self.demo_spot) if self.demo_spot else None,
             "helpers": [h.view() for h in self.helpers.values()],

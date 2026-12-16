@@ -67,11 +67,11 @@ export function HospitalScreen({ initialId }: { initialId: string }) {
             <Card title={`Bed requests · ${requests.length}`}>
               {requests.length === 0 ? (
                 <Empty icon="⌛">
-                  No requests right now. A request appears here with a 2-minute ring when a crash nearby needs what you have.
+                  No requests right now. A request appears here with a countdown ring when a crash nearby needs what you have and you are the nearest hospital still to ask.
                 </Empty>
               ) : (
                 <div className="stagger grid grid-cols-1 gap-3">
-                  {h && requests.map(({ c, ask }) => <BedRequest key={`${c.id}-${ask.batch}`} c={c} ask={ask} hospital={h} now={now} />)}
+                  {h && requests.map(({ c, ask }) => <BedRequest key={`${c.id}-${ask.seq}`} c={c} ask={ask} hospital={h} now={now} />)}
                 </div>
               )}
             </Card>

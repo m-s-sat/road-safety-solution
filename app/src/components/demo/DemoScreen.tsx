@@ -232,12 +232,13 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
               ) : (
                 <ul className={asks}>
                   {c.asks.map((a) => (
-                    <li key={`${a.hospital_id}-${a.batch}`} className="flex items-center justify-between gap-2.5 rounded-[11px] bg-panel-2 px-[11px] py-[9px] text-[13px]">
+                    <li key={a.seq} className="flex items-center justify-between gap-2.5 rounded-[11px] bg-panel-2 px-[11px] py-[9px] text-[13px]">
                       <span className="min-w-0">
                         <strong>{a.name}</strong>
                         <small className="muted">
                           {' '}
-                          · {mmss(a.eta_s)} away · round {a.batch + 1}
+                          · {mmss(a.eta_s)} away · request {a.seq}
+                          {a.reason ? ` · ${a.reason}` : ''}
                           {a.hospital_id === live.manual.hospital && !c.sim ? ' · your desk' : ''}
                         </small>
                       </span>

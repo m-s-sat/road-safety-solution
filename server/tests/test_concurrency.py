@@ -72,3 +72,33 @@ def test_a_shard_may_not_block_on_a_shard() -> None:
     with pytest.raises(RuntimeError, match="must not block"):
         fut.result(2)
     ex.stop()
+
+
+def test_two_cases_cannot_take_the_last_bed(engine) -> None:
+    """Two crashes at the same spot ask the same nearest hospital. It has one free bed and
+    says yes to both at the same moment: the hospital lock lets exactly one case hold it."""
+    from .conftest import crash_at
+
+    a = crash_at(engine, 342.0)
+    b = crash_at(engine, 342.0)
+    hid = a["asks"][0]["hospital_id"]
+    assert b["asks"][0]["hospital_id"] == hid
+    h = engine.hospitals[hid]
+    h.set_beds(1, h.beds_total)
+    start = threading.Barrier(2)
+    out: dict[str, dict] = {}
+
+    def yes(cid: str) -> None:
+        start.wait()
+        out[cid] = engine.hospital_reply(hid, cid, True)
+
+    threads = [threading.Thread(target=yes, args=(c["id"],)) for c in (a, b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
+    held = [cid for cid, c in out.items() if c["hospital_id"] == hid]
+    assert len(held) == 1 and h.beds_free == 0
+    loser = next(c for cid, c in out.items() if cid not in held)
+    assert loser["asks"][0]["reason"] == "No free bed when we tried to hold it"
+    assert loser["asks"][1]["status"] == "pending" and loser["asks"][1]["hospital_id"] != hid

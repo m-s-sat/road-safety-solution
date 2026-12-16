@@ -20,6 +20,10 @@ app/next-env.d.ts
 app/public/models/
 *.tsbuildinfo
 
+# kept locally, not pushed: pitch docs and diagrams, the demo video and its build
+docs/
+video/
+
 # editors / os
 # the team's shared VS Code setup is committed; anything else in .vscode stays personal
 .vscode/*

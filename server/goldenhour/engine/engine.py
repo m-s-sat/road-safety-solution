@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -41,6 +42,7 @@ from .planning import CoveragePlanner
 from .sim import Simulator
 from .spatial import GridIndex
 from .timing_wheel import TimerHandle, TimingWheel
+from .traffic import MAX_WORKS_KM, MIN_WORKS_KM, TRAFFIC, WORKS_KINDS, Roadworks, build_weights, slot_at
 from .triage import RULES_VERSION, Answers, triage
 from .world import World, build_demo_world
 
@@ -90,7 +92,13 @@ class Engine:
         self.shards = ShardedExecutor(cfg.shards)
         self.wheel = TimingWheel(cfg.tick_s)
         self.io = ThreadPoolExecutor(max_workers=cfg.io_workers, thread_name_prefix="io")
-        self.routes: LRUCache[tuple[int, int, int], Route] = LRUCache(cfg.route_cache_size)
+        # key: (from node, to node, edge mask, weights version), so a change of traffic or
+        # roadworks never serves an old route
+        self.routes: LRUCache[tuple[int, int, int, int], Route] = LRUCache(cfg.route_cache_size)
+        self.roadworks: dict[str, Roadworks] = {}
+        self._works_ids = itertools.count(1)
+        self._weights_lock = threading.Lock()  # leaf lock: roadworks list + weight rebuild
+        self._node_at = {p: i for i, p in enumerate(self.graph.pts)}  # route point -> node
         self.sms = sms or SmsGateway()
         self.cards = cards or FirstAidCards.load_default()
         self.case_log = CaseLog(cfg.case_log_path) if cfg.case_log_path else None
@@ -105,6 +113,7 @@ class Engine:
         self.alerts = NearbyAlerter(self)
         self.planner = CoveragePlanner(self)
         self.sim: Simulator | None = Simulator(self) if cfg.sim_enabled else None
+        self.refresh_weights(force=True)
 
     @classmethod
     def demo(cls, cfg: EngineConfig, **kw: Any) -> Engine:
@@ -184,13 +193,136 @@ class Engine:
         self.bus.publish("report", entry)
 
     def cached_route(self, src: int, dst: int, mask: int) -> Route | None:
-        key = (src, dst, int(mask))
+        weights = self.graph.weights  # one snapshot for the key and the search
+        key = (src, dst, int(mask), weights.version)
         route = self.routes.get(key)
         if route is None:
-            route = self.graph.astar(src, dst, mask)
+            route = self.graph.astar(src, dst, mask, weights)
             if route is not None:
                 self.routes.put(key, route)
         return route
+
+    # ---- traffic and roadworks -----------------------------------------------------------
+    def refresh_weights(self, force: bool = False) -> bool:
+        """Rebuild drive times when the time slot changes or roadworks start or end.
+
+        Cheap when nothing changed (one clock read), so the sim thread calls it every tick.
+        A new weights version makes every cached route miss. Ambulances whose remaining
+        route now crosses a closed stretch are re-routed on their case's shard.
+        """
+        now = self.clock()
+        slot = self.cfg.traffic_slot or slot_at(now)
+        g = self.graph
+        with self._weights_lock:
+            expired = [w for w in self.roadworks.values() if w.until <= now]
+            for w in expired:
+                del self.roadworks[w.id]
+            if not force and not expired and slot == g.weights.slot:
+                return False
+            before = g.weights.seconds
+            after = g.set_weights(build_weights(g, slot, self.roadworks.values()), slot).seconds
+        closed = {i for i, s in enumerate(after) if s == math.inf and (not before or before[i] != math.inf)}
+        self.bus.publish("traffic", self.traffic_view())
+        if closed:
+            self._reroute(closed)
+        return True
+
+    def traffic_view(self) -> dict[str, Any]:
+        g = self.graph
+        with self._weights_lock:
+            works = sorted(self.roadworks.values(), key=lambda w: (w.side, w.from_km))
+        w = g.weights
+        return {
+            "slot": w.slot,
+            "version": w.version,
+            "sim": True,
+            "factors": {s.value: TRAFFIC[s][w.slot] for s in TRAFFIC} if w.slot else {},
+            "roadworks": [
+                r.view([list(rounded(g.pts[n])) for n in g.nodes_between(r.side, r.from_km, r.to_km)]) for r in works
+            ],
+        }
+
+    def add_roadworks(
+        self, side: str, from_km: float, to_km: float, kind: str, minutes: float, sim: bool = False
+    ) -> dict[str, Any]:
+        lo, hi = sorted((float(from_km), float(to_km)))
+        km_lo, km_hi = self.world.km_range
+        if side not in ("N", "S"):
+            raise ValueError("side must be N or S")
+        if kind not in WORKS_KINDS:
+            raise ValueError(f"kind must be one of {', '.join(WORKS_KINDS)}")
+        if lo < km_lo or hi > km_hi:
+            raise ValueError(f"km must be between {km_lo:g} and {km_hi:g}")
+        if not MIN_WORKS_KM <= hi - lo <= MAX_WORKS_KM:
+            raise ValueError(f"A stretch must be {MIN_WORKS_KM:g} to {MAX_WORKS_KM:g} km long")
+        if not 1 <= minutes <= 24 * 60:
+            raise ValueError("minutes must be between 1 and 1440")
+        edges = tuple(self.graph.edges_between(side, lo, hi))
+        if not edges:
+            raise ValueError("No road between those km marks")
+        opened = tuple(self.graph.diversion_for(side, lo, hi)) if kind == "closed" else ()
+        until = self.clock() + minutes * 60
+        with self._weights_lock:
+            facing = [
+                w for w in self.roadworks.values()
+                if w.kind == "closed" and kind == "closed" and w.side != side and w.from_km < hi and lo < w.to_km
+            ]
+            if facing:
+                raise ValueError(f"The other side is already closed there ({facing[0].id}): traffic is diverted onto this side")
+            wid = f"RW-{next(self._works_ids)}"
+            self.roadworks[wid] = Roadworks(wid, side, round(lo, 1), round(hi, 1), kind, until, edges, opened, sim)
+        log.info("roadworks %s: %s km %.1f-%.1f %s", wid, side, lo, hi, kind)
+        self.refresh_weights(force=True)
+        return self.traffic_view()
+
+    def clear_roadworks(self, wid: str) -> dict[str, Any]:
+        with self._weights_lock:
+            if self.roadworks.pop(wid, None) is None:
+                raise NotFound(f"No roadworks {wid}")
+        self.refresh_weights(force=True)
+        return self.traffic_view()
+
+    def _reroute(self, closed: set[int]) -> None:
+        """A stretch just closed: move every ambulance whose way ahead crosses it.
+        Route points are road node points, so a dict lookup turns them back into nodes."""
+        g = self.graph
+        for amb in self.fleet.values():
+            case_id, leg, points = amb.ahead()
+            ahead = [n for p in points if (n := self._node_at.get(p)) is not None]
+            if leg is None or len(ahead) < 2 or not (g.path_edges(ahead) & closed):
+                continue
+            if case_id and leg in ("scene", "hospital"):
+                self.shards.submit(case_id, self.run_quiet, case_id, self._reroute_case, amb.id, leg, ahead[0])
+            elif leg == "base":
+                back = self.cached_route(ahead[0], g.snap(amb.base), AMBULANCE)
+                if back is not None:
+                    amb.return_to_base(Polyline((amb.pos, *back.points)), back.seconds)
+                    self.moved(amb)
+
+    def _reroute_case(self, case: Case, aid: str, leg: str, src: int) -> None:
+        amb = self.fleet[aid]
+        if amb.case_id != case.id or amb.leg != leg:
+            return  # the leg ended meanwhile
+        now = self.clock()
+        if leg == "scene":
+            dst, place = case.node, "the scene"
+        else:
+            if case.hospital_id is None:
+                return
+            dst, place = self.hosp_nodes[case.hospital_id], self.hospitals[case.hospital_id].name
+        route = self.cached_route(src, dst, AMBULANCE)
+        if route is None:
+            case.log(now, f"Road closed ahead of {aid} and no other way to {place} · keeps its route")
+            return
+        points = (amb.pos, *route.points)
+        amb.start_leg(case.id, amb.status, Polyline(points), leg, route.seconds)
+        if leg == "scene":
+            case.route_scene, case.eta_scene_s = points, route.seconds
+        else:
+            case.route_hospital, case.eta_hospital_s = points, route.seconds
+        case.rerouted = {"at": now, "leg": leg, "ambulance_id": aid, "eta_s": round(route.seconds)}
+        case.log(now, f"Road closed ahead · {aid} re-routed · {mins(route.seconds)} to {place}")
+        self.publish_ambulance(amb)
 
     def _put_device(self, d: Device) -> None:
         self.devices[d.id] = d
@@ -378,9 +510,8 @@ class Engine:
     def _live_test_spot(self) -> tuple[float, str]:
         """Where a live test crash goes, so the team gets to play both of its roles: the
         spot nearest to AMB-12 where AMB-12 is the fastest free ambulance AND the team's
-        hospital is the nearest one that can treat a critical patient. (If a farther
-        hospital says yes first, its bed is only held as a backup until the team's desk
-        answers.) One Dijkstra per ambulance and per hospital, then a scan of every
+        hospital is the nearest one that can treat a critical patient, so it is asked first.
+        One Dijkstra per ambulance and per hospital, then a scan of every
         half-km: O((A + H) (V + E) log V + K), about a millisecond here."""
         lo, hi = self.world.km_range
         mine = self.fleet.get(self.cfg.sim_manual_ambulance)
@@ -552,6 +683,7 @@ class Engine:
             "gates": self.world.gates,
             "dead_zones": self.world.dead_zones,
             "cameras": self.world.cameras,
+            "traffic": self.traffic_view(),
             "ambulances": [a.view() for a in self.fleet.values()],
             "hospitals": [h.view() for h in self.hospitals.values()],
             "cases": [c.view for c in cases if c.view is not None],
@@ -560,7 +692,7 @@ class Engine:
                 "ambulance_accept_s": self.cfg.ambulance_accept_timeout_s,
                 "hospital_reply_s": self.cfg.hospital_reply_timeout_s,
                 "hospital_candidates": self.cfg.hospital_candidates,
-                "hospital_batch": self.cfg.hospital_batch_size,
+                "hospital_one_at_a_time": True,
                 "alert_radius_m": self.cfg.alert_radius_m,
                 "triage": RULES_VERSION,
             },

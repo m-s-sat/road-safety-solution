@@ -14,6 +14,7 @@ import {
   HospitalLayer,
   HotspotLayer,
   RoadLayer,
+  RoadworksLayer,
   RouteLine,
   type HospitalMark,
 } from '@/components/map/layers';
@@ -25,6 +26,7 @@ import { useLive } from '@/lib/live-store';
 import type { Case, Hotspot, LatLon, Slot } from '@/lib/types';
 import { CasePanel } from './CasePanel';
 import { CasesTable } from './CasesTable';
+import { RoadworksCard } from './RoadworksCard';
 import { TargetTiles } from './TargetTiles';
 import { LiveTestButton } from '@/components/sim/SimControls';
 
@@ -64,7 +66,7 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
   const live = useLive();
   const now = useNow(500) + live.offset;
   const [selectedId, setSelectedId] = useState<string | null>(initialCase ?? null);
-  const [layers, setLayers] = useState({ hotspots: true, dead: true, gates: true, cameras: true });
+  const [layers, setLayers] = useState({ hotspots: true, dead: true, gates: true, cameras: true, works: true });
   const [hotspots, setHotspots] = useState<Hotspot[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,10 +150,14 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
               <Toggle checked={layers.cameras} onChange={(v) => setLayers({ ...layers, cameras: v })}>
                 Cameras
               </Toggle>
+              <Toggle checked={layers.works} onChange={(v) => setLayers({ ...layers, works: v })}>
+                Roadworks
+              </Toggle>
             </div>
             <LiveMap className={map} fit={fit} fitKey={`${selected?.id ?? 'none'}-${live.ready}`} maxFitZoom={13}>
               <RoadLayer road={live.road} />
               {layers.dead && <DeadZoneLayer zones={live.deadZones} />}
+              {layers.works && <RoadworksLayer works={live.traffic?.roadworks ?? []} />}
               {layers.hotspots && <HotspotLayer hotspots={hotspots} />}
               {layers.gates && <GateLayer gates={live.gates} />}
               {layers.cameras && <CameraLayer cameras={live.cameras} />}
@@ -185,6 +191,9 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
                 <i className={sw} style={{ background: 'var(--violet)', borderRadius: 2, transform: 'rotate(45deg)', width: 9, height: 9 }} /> Median
                 gate
               </span>
+              <span className={legendItem}>
+                <i className={sw} style={{ background: 'var(--red)', borderRadius: 2, height: 5, width: 14 }} /> Road closed
+              </span>
             </div>
           </section>
           <CasePanel c={selected} now={now} rules={live.rules} />
@@ -193,6 +202,8 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
         {/* cases table full width up to 1280 px, so it does not have to scroll sideways next to the reports */}
         <div className="grid grid-cols-1 items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_400px]">
           <CasesTable cases={cases} hospitals={live.hospitals} selectedId={selected?.id} onSelect={setSelectedId} now={now} />
+          <div className="grid min-w-0 grid-cols-1 gap-[18px]">
+          <RoadworksCard traffic={live.traffic} kmRange={live.kmRange} />
           <Card title="Reported to operator / NHAI">
             {live.reports.length === 0 ? (
               <p className="muted text-[13px]">Declines and missed replies show here.</p>
@@ -209,6 +220,7 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
               </div>
             )}
           </Card>
+          </div>
         </div>
       </main>
     </>

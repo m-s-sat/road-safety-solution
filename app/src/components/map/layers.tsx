@@ -1,8 +1,9 @@
 'use client';
 
+import { Fragment } from 'react';
 import { CAP_LABEL, mins } from '@/lib/format';
 import { helperPos, routeAhead } from '@/lib/sim';
-import type { Ambulance, AskStatus, Camera, Case, DeadZone, Gate, Helper, Hospital, Hotspot, LatLon, Snapshot } from '@/lib/types';
+import type { Ambulance, AskStatus, Camera, Case, DeadZone, Gate, Helper, Hospital, Hotspot, LatLon, Roadworks, Snapshot } from '@/lib/types';
 import { Circle, Line, Marker } from './primitives';
 
 // Domain layers built from the primitives. Each is a plain component: drop it inside <LiveMap>.
@@ -26,6 +27,31 @@ export function DeadZoneLayer({ zones }: { zones: DeadZone[] }) {
       {zones.map((z) => (
         <Line key={z.from_km} points={z.line} color="#9aa8c4" weight={14} opacity={0.22} dash="2 10" />
       ))}
+    </>
+  );
+}
+
+/** Roadworks the operator marked: red = closed (traffic moved to the other side), amber = slow. */
+export function RoadworksLayer({ works }: { works: Roadworks[] }) {
+  return (
+    <>
+      {works.map((w) => {
+        const closed = w.kind === 'closed';
+        const mid = w.line[Math.floor(w.line.length / 2)];
+        return (
+          <Fragment key={w.id}>
+            <Line points={w.line} color={closed ? '#ff5a6a' : '#ffb020'} weight={9} opacity={0.9} dash="8 6" />
+            {mid && (
+              <Marker
+                pos={mid}
+                html={`<div class="gh-works${closed ? ' closed' : ''}"><i>${closed ? '⛔' : '⚠'}</i><b>${closed ? 'CLOSED' : 'SLOW'}</b></div>`}
+                tip={`${w.id} · ${closed ? 'closed, traffic diverted to the other side' : 'slow, one lane'} · ${w.side === 'N' ? 'northbound' : 'southbound'} km ${w.from_km}–${w.to_km}${w.sim ? ' · simulated' : ''}`}
+                z={120}
+              />
+            )}
+          </Fragment>
+        );
+      })}
     </>
   );
 }

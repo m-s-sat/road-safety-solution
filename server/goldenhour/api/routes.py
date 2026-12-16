@@ -10,7 +10,19 @@ from starlette.concurrency import run_in_threadpool
 
 from ..engine import Engine
 from .hub import DROP, Hub
-from .schemas import AutopilotIn, BedsIn, CameraCrashIn, CrashIn, DeviceIn, GoingIn, LiveTestIn, LocationIn, NotesIn, ReplyIn
+from .schemas import (
+    AutopilotIn,
+    BedsIn,
+    CameraCrashIn,
+    CrashIn,
+    DeviceIn,
+    GoingIn,
+    LiveTestIn,
+    LocationIn,
+    NotesIn,
+    ReplyIn,
+    RoadworksIn,
+)
 from .settings import Settings
 
 router = APIRouter()
@@ -103,9 +115,32 @@ def ambulance_gps_off(aid: str, e: EngineDep) -> dict[str, Any]:
 
 @router.post("/api/hospitals/{hid}/respond")
 def hospital_respond(hid: str, body: ReplyIn, e: EngineDep) -> dict[str, Any]:
-    if not body.accept and not body.reason:
-        raise HTTPException(422, "Pick a reason for 'We're full': it goes on the hospital's record")
-    return e.hospital_reply(hid, body.case_id, body.accept, body.reason)
+    reason = (body.reason or "").strip()
+    if not body.accept:
+        if not reason:
+            raise HTTPException(422, "Pick a reason to say no: it goes on the hospital's record")
+        note = reason.partition(":")[2].strip()
+        if reason.lower().startswith("other") and len(note) < 3:
+            raise HTTPException(422, "Write a short note for 'Other'")
+    return e.hospital_reply(hid, body.case_id, body.accept, reason or None)
+
+
+@router.get("/api/traffic")
+def traffic(e: EngineDep) -> dict[str, Any]:
+    """Time slot, traffic factors (simulated) and roadworks."""
+    return e.traffic_view()
+
+
+@router.post("/api/roadworks", status_code=201)
+def add_roadworks(body: RoadworksIn, e: EngineDep) -> dict[str, Any]:
+    """The operator marks a stretch slow or closed. Routes change at once; an ambulance
+    already driving through a newly closed stretch is re-routed."""
+    return e.add_roadworks(body.side, body.from_km, body.to_km, body.kind, body.minutes)
+
+
+@router.delete("/api/roadworks/{wid}")
+def clear_roadworks(wid: str, e: EngineDep) -> dict[str, Any]:
+    return e.clear_roadworks(wid)
 
 
 @router.post("/api/hospitals/{hid}/beds")

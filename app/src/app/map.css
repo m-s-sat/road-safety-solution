@@ -284,6 +284,35 @@
   text-shadow: 0 1px 2px #000;
 }
 
+.gh-works {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 4px;
+  border-radius: 8px;
+  background: rgba(10, 16, 30, 0.88);
+  border: 1.5px solid var(--amber);
+  white-space: nowrap;
+}
+
+.gh-works.closed {
+  border-color: var(--red);
+}
+
+.gh-works i {
+  font-style: normal;
+  font-size: 11px;
+}
+
+.gh-works b {
+  font: 700 10px var(--font-mono);
+  color: var(--amber);
+}
+
+.gh-works.closed b {
+  color: var(--red);
+}
+
 .gh-post {
   width: 12px;
   height: 12px;

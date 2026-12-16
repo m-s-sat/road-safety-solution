@@ -52,32 +52,75 @@ def test_two_crashes_never_get_the_same_ambulance(engine) -> None:
     assert a["offers"][0]["ambulance_id"] != b["offers"][0]["ambulance_id"]
 
 
-def test_hospital_loop_holds_the_nearest_yes(engine) -> None:
+def _beds_everywhere(engine) -> None:
     for h in engine.hospitals.values():  # the demo world has a full trauma centre
         h.set_beds(5, 10)
-    cid = crash_at(engine)["id"]  # serious with heavy bleeding: several hospitals qualify
-    asks = engine.get_case(cid)["asks"]
-    assert len(asks) == 3 and asks[0]["eta_s"] <= asks[1]["eta_s"] <= asks[2]["eta_s"]
-    near, mid, far = (a["hospital_id"] for a in asks)
-    free_before = {h: engine.hospitals[h].beds_free for h in (near, far)}
-
-    c = engine.hospital_reply(far, cid, True)  # farthest says yes first: held for now
-    assert c["hospital_id"] is None
-    assert engine.hospitals[far].beds_free == free_before[far] - 1
-
-    c = engine.hospital_reply(near, cid, True)  # nearest says yes: hold moves, done
-    assert c["hospital_id"] == near
-    status = {a["hospital_id"]: a["status"] for a in c["asks"]}
-    assert status == {near: "held", mid: "released", far: "released"}
-    assert engine.hospitals[far].beds_free == free_before[far]
-    assert engine.hospitals[near].beds_free == free_before[near] - 1
-    assert c["route_hospital"] and c["eta_hospital_s"] > 0
 
 
-def test_silent_batch_moves_to_the_next_three(engine) -> None:
+def test_only_the_nearest_suitable_hospital_is_asked_first(engine) -> None:
+    _beds_everywhere(engine)
+    c = crash_at(engine)  # serious with heavy bleeding: several hospitals qualify
+    assert len(c["asks"]) == 1
+    first = c["asks"][0]
+    assert first["seq"] == 1 and first["status"] == "pending"
+    assert first["deadline"] - first["sent_at"] == pytest.approx(engine.cfg.hospital_reply_timeout_s)
+    g = engine.graph
+    needs = engine.cases[c["id"]].needs
+    able = [h for h in engine.hospitals.values() if h.can_treat(needs)]
+    times = g.shortest_tree(engine.cases[c["id"]].node, AMBULANCE, targets={engine.hosp_nodes[h.id] for h in able})[0]
+    nearest = min(able, key=lambda h: times.get(engine.hosp_nodes[h.id], float("inf")))
+    assert first["hospital_id"] == nearest.id
+
+
+def test_a_no_with_a_reason_asks_the_next_nearest_at_once(engine) -> None:
+    _beds_everywhere(engine)
     cid = crash_at(engine)["id"]
-    c = wait_for(lambda: (c := engine.get_case(cid)) and any(a["batch"] == 2 for a in c["asks"]) and c)
-    assert all(a["status"] == "expired" for a in c["asks"] if a["batch"] == 1)
+    first = engine.get_case(cid)["asks"][0]["hospital_id"]
+    c = engine.hospital_reply(first, cid, False, "Other: lift out of order")
+    a, b = c["asks"]
+    assert a["status"] == "no" and a["reason"] == "Other: lift out of order"
+    assert b["status"] == "pending" and b["seq"] == 2 and b["hospital_id"] != first
+    assert b["eta_s"] >= a["eta_s"]
+    assert engine.hospitals[first].view()["record"]["reasons"] == {"Other": 1}
+    assert any(r["who"] == first and r["reason"] == "Other: lift out of order" for r in engine.snapshot()["reports"])
+    with pytest.raises(Conflict):  # its request is closed
+        engine.hospital_reply(first, cid, True)
+
+
+def test_no_reply_in_time_asks_the_next_nearest(engine) -> None:
+    cid = crash_at(engine)["id"]
+    c = wait_for(lambda: (c := engine.get_case(cid)) and len(c["asks"]) >= 2 and c)
+    assert c["asks"][0]["status"] == "expired"
+    assert c["asks"][1]["status"] == "pending" and c["asks"][1]["seq"] == 2
+    assert engine.hospitals[c["asks"][0]["hospital_id"]].expired >= 1
+
+
+def test_first_yes_holds_the_bed_and_ends_the_search(engine) -> None:
+    _beds_everywhere(engine)
+    cid = crash_at(engine)["id"]
+    first = engine.get_case(cid)["asks"][0]["hospital_id"]
+    engine.hospital_reply(first, cid, False, "No ICU bed")
+    second = engine.get_case(cid)["asks"][1]["hospital_id"]
+    free = engine.hospitals[second].beds_free
+    c = engine.hospital_reply(second, cid, True)
+    assert c["hospital_id"] == second
+    assert [a["status"] for a in c["asks"]] == ["no", "held"]
+    assert engine.hospitals[second].beds_free == free - 1
+    assert c["route_hospital"] and c["eta_hospital_s"] > 0
+    assert engine.cases[cid].pending_ask() is None
+
+
+def test_asking_again_skips_hospitals_that_said_no(engine) -> None:
+    _beds_everywhere(engine)
+    cid = crash_at(engine)["id"]
+    first = engine.get_case(cid)["asks"][0]["hospital_id"]
+    engine.hospital_reply(first, cid, False, "CT not working")
+    second = engine.get_case(cid)["asks"][1]["hospital_id"]
+    engine.hospital_reply(second, cid, True)
+    c = engine.rebook(cid)  # the crew wants another hospital
+    asks = c["asks"]
+    assert asks[1]["status"] == "released" and c["hospital_id"] is None
+    assert asks[-1]["status"] == "pending" and asks[-1]["hospital_id"] not in {first, second}
 
 
 def test_nearest_clinic_that_cannot_treat_is_skipped(engine) -> None:
@@ -113,3 +156,19 @@ def test_full_trip_closes_the_case(engine) -> None:
     assert c["status"] == "closed"
     assert set(c["milestones"]) >= {"ambulance_accepted", "bed_held", "at_scene", "patient_on_board", "at_hospital"}
     assert engine.fleet[amb].status.value == "available"
+
+
+def test_closed_road_reroutes_an_ambulance_already_driving(engine) -> None:
+    cid = crash_at(engine, 352.0, "N")["id"]
+    amb = engine.get_case(cid)["offers"][0]["ambulance_id"]
+    engine.ambulance_reply(amb, cid, True)
+    g = engine.graph
+    route = [engine._node_at[p] for p in engine.cases[cid].route_scene if p in engine._node_at]
+    stretch = [n for n in route if g.cw[n] in ("N", "S") and g.km[n] is not None]
+    side = g.cw[stretch[len(stretch) // 2]]
+    kms = sorted(g.km[n] for n in stretch if g.cw[n] == side)
+    mid = kms[len(kms) // 2]
+    engine.add_roadworks(side, mid - 0.5, mid + 0.5, "closed", 30)
+    c = wait_for(lambda: (c := engine.get_case(cid)) and c["rerouted"] and c)
+    assert c["rerouted"]["ambulance_id"] == amb and c["rerouted"]["leg"] == "scene"
+    assert any("re-routed" in t["text"] for t in c["timeline"])

@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..engine.config import EngineConfig
@@ -45,9 +46,9 @@ class Settings(BaseSettings):
     grid_cell_m: float = 1000.0
 
     ambulance_accept_timeout_s: float = 60.0
-    hospital_reply_timeout_s: float = 120.0
+    # one hospital is asked at a time; each gets this long to answer (1 to 2 minutes)
+    hospital_reply_timeout_s: float = Field(90.0, ge=60.0, le=120.0)
     hospital_candidates: int = 10
-    hospital_batch_size: int = 3
     ambulance_candidates: int = 8
     alert_radius_m: float = 2000.0
     no_ambulance_retry_s: float = 30.0
@@ -91,7 +92,6 @@ class Settings(BaseSettings):
             ambulance_accept_timeout_s=self.ambulance_accept_timeout_s,
             hospital_reply_timeout_s=self.hospital_reply_timeout_s,
             hospital_candidates=self.hospital_candidates,
-            hospital_batch_size=self.hospital_batch_size,
             ambulance_candidates=self.ambulance_candidates,
             alert_radius_m=self.alert_radius_m,
             no_ambulance_retry_s=self.no_ambulance_retry_s,

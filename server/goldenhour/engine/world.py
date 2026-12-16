@@ -13,7 +13,7 @@ from bisect import bisect_left
 from dataclasses import dataclass, field
 
 from .geo import M_PER_DEG_LAT, LatLon, Polyline, densify, offset_m, rounded
-from .graph import AMBULANCE, EdgeKind, RoadGraph
+from .graph import AMBULANCE, EdgeKind, RoadGraph, Stretch
 from .models import Ambulance, Cap, Hospital, PastCrash
 
 NH16_VERTICES: tuple[LatLon, ...] = (
@@ -30,9 +30,13 @@ STEP_M = 250.0
 GAP_M = 9.0  # distance between the two carriageways
 HIGHWAY_KMH = 70.0
 LOCAL_KMH = 35.0
+CONTRA_KMH = 40.0  # two-way traffic on one carriageway during roadworks
+CONTRA_LANE_IN_M = 1.5  # the diversion lane runs this far in from the far carriageway's centre line
 UTURN_KM = (318.0, 329.0, 336.0, 349.0, 362.0)
 GATES = (("G1", 338.0), ("G2", 351.0), ("G3", 359.0))
 DEAD_ZONES_KM = ((345.5, 348.5), (356.0, 357.5))
+# Where the highway runs through a town (slower in traffic). Simulated, like the rest.
+TOWN_KM = ((314.0, 320.0), (359.0, 367.0))
 BLACKSPOTS = ((320.5, 0.5), (334.0, 0.6), (341.8, 0.5), (352.4, 0.7), (361.0, 0.5))
 # Simulated highway cameras (CCTV) at three blackspots, one per carriageway direction they face.
 # Real ones would be NHAI's traffic-management cameras.
@@ -111,8 +115,10 @@ def build_demo_world(seed: int = 42, grid_cell_m: float = 500.0) -> World:
         north_ids.append(g.add_node(offset_m(p, ln * GAP_M / 2, le * GAP_M / 2), kms[i], "N"))
         south_ids.append(g.add_node(offset_m(p, -ln * GAP_M / 2, -le * GAP_M / 2), kms[i], "S"))
     for i in range(len(centre) - 1):
-        g.add_edge(north_ids[i], north_ids[i + 1], EdgeKind.HIGHWAY, HIGHWAY_KMH)
-        g.add_edge(south_ids[i + 1], south_ids[i], EdgeKind.HIGHWAY, HIGHWAY_KMH)
+        mid = (kms[i] + kms[i + 1]) / 2
+        stretch = Stretch.TOWN if any(a <= mid <= b for a, b in TOWN_KM) else Stretch.OPEN
+        g.add_edge(north_ids[i], north_ids[i + 1], EdgeKind.HIGHWAY, HIGHWAY_KMH, stretch=stretch)
+        g.add_edge(south_ids[i + 1], south_ids[i], EdgeKind.HIGHWAY, HIGHWAY_KMH, stretch=stretch)
     for km in UTURN_KM:
         i = idx(km)
         g.add_edge(north_ids[i], south_ids[i], EdgeKind.UTURN, 15, extra_s=45, both=True)
@@ -151,6 +157,25 @@ def build_demo_world(seed: int = 42, grid_cell_m: float = 500.0) -> World:
     for aid, km, side, off in AMBULANCES:
         pos, _node = place(km, side, off)
         ambulances.append(Ambulance(aid, pos, km, side))
+
+    # Diversion lanes, closed until roadworks shut a carriageway (see traffic.py). Each side has its
+    # own lane on the inner edge of the other carriageway, running its own way, and joined only to
+    # its own side by crossovers. Traffic sent across can drive on and cross back, but cannot use
+    # the crossover to turn round onto the other side's normal lanes.
+    lane_in = GAP_M / 2 - CONTRA_LANE_IN_M
+    for side, own in (("N", north_ids), ("S", south_ids)):
+        sign = -1 if side == "N" else 1  # the northbound lane is laid on the southbound carriageway
+        lane = []
+        for i, p in enumerate(centre):
+            ln, le = _left_normal(centre, i)
+            lane.append(g.add_node(offset_m(p, sign * ln * lane_in, sign * le * lane_in), kms[i], "C" + side))
+        for i in range(len(centre) - 1):
+            mid = (kms[i] + kms[i + 1]) / 2
+            stretch = Stretch.TOWN if any(a <= mid <= b for a, b in TOWN_KM) else Stretch.OPEN
+            a, b = (lane[i], lane[i + 1]) if side == "N" else (lane[i + 1], lane[i])
+            g.add_edge(a, b, EdgeKind.CONTRA, CONTRA_KMH, stretch=stretch)
+        for i in range(len(centre)):  # a temporary crossover can be opened at any point
+            g.add_edge(own[i], lane[i], EdgeKind.CONTRA, 15, extra_s=30, both=True)
 
     g.freeze()
 

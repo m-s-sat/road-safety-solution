@@ -39,7 +39,6 @@ export function CasePanel({ c, now, rules }: { c: Case | null; now: number; rule
   }
   const sev = SEVERITY[c.severity];
   const st = CASE_STATUS[c.status];
-  const batches = [...new Set(c.asks.map((a) => a.batch))];
   return (
     <div className={cx(side, 'min-w-0 lg:pr-0.5')}>
       <Card>
@@ -108,37 +107,33 @@ export function CasePanel({ c, now, rules }: { c: Case | null; now: number; rule
           <div className={sectionTitle}>
             Hospital beds{' '}
             <small className={sectionNote}>
-              {rules?.hospital_batch ?? 3} at a time · {Math.round((rules?.hospital_reply_s ?? 120) / 60)} min
+              nearest first, one at a time · {Math.round(rules?.hospital_reply_s ?? 90)} s each
             </small>
           </div>
-          {batches.map((b) => (
-            <div key={b}>
-              <div className="mt-1.5 mb-0.5 font-mono text-[10.5px] font-semibold leading-[normal] text-dim">ROUND {b}</div>
-              <div className={rows}>
-                {c.asks
-                  .filter((a) => a.batch === b)
-                  .map((a) => {
-                    const as = ASK_STATUS[a.status];
-                    return (
-                      <div key={`${b}-${a.hospital_id}`} className={cx(row, a.status === 'held' ? rowOn : rowOff)}>
-                        <span className={rowName}>
-                          {a.name}
-                          <small className={rowSub}>
-                            {mins(a.eta_s)} away{a.reason ? ` · ${a.reason}` : ''}
-                          </small>
-                        </span>
-                        {a.status === 'pending' ? (
-                          <Ring value={a.deadline - now} total={a.deadline - a.sent_at} size={38} stroke={4} label={Math.max(0, Math.round(a.deadline - now))} />
-                        ) : (
-                          <span />
-                        )}
-                        <Pill tone={as.tone}>{as.label}</Pill>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-          ))}
+          <div className={rows}>
+            {c.asks.map((a) => {
+              const as = ASK_STATUS[a.status];
+              const took = a.answered_at != null && a.status !== 'released' ? ` · answered in ${Math.round(a.answered_at - a.sent_at)} s` : '';
+              return (
+                <div key={a.seq} className={cx(row, a.status === 'held' ? rowOn : rowOff)}>
+                  <span className={rowName}>
+                    <span className="mr-1.5 font-mono text-[11px] text-dim">{a.seq}.</span>
+                    {a.name}
+                    <small className={rowSub}>
+                      {mins(a.eta_s)} away{a.reason ? ` · ${a.reason}` : ''}
+                      {took}
+                    </small>
+                  </span>
+                  {a.status === 'pending' ? (
+                    <Ring value={a.deadline - now} total={a.deadline - a.sent_at} size={38} stroke={4} label={Math.max(0, Math.round(a.deadline - now))} />
+                  ) : (
+                    <span />
+                  )}
+                  <Pill tone={as.tone}>{as.label}</Pill>
+                </div>
+              );
+            })}
+          </div>
           {c.skipped && (
             <div className={cx(flag, 'border-red/45 bg-(--red-soft) text-red')}>
               ✕ Skipped nearest: <b>{c.skipped.name}</b> ({mins(c.skipped.eta_s)}) · no {c.skipped.missing.map((m) => CAP_LABEL[m] ?? m).join(', ')}

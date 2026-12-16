@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { config } from './config';
-import type { Ambulance, Autopilot, Camera, Case, DeadZone, Gate, Hospital, LatLon, LiveMsg, Report, Rules, Snapshot } from './types';
+import type { Ambulance, Autopilot, Camera, Case, DeadZone, Gate, Hospital, LatLon, LiveMsg, Report, Rules, Snapshot, Traffic } from './types';
 
 export type ConnStatus = 'connecting' | 'live' | 'offline';
 
@@ -18,6 +18,8 @@ export interface LiveState {
   deadZones: DeadZone[];
   cameras: Camera[];
   rules: Rules | null;
+  /** time slot, simulated traffic factors and roadworks */
+  traffic: Traffic | null;
   autopilot: Autopilot | null;
   manual: Snapshot['manual'];
   simPhones: LatLon[];
@@ -38,6 +40,7 @@ const EMPTY: LiveState = {
   deadZones: [],
   cameras: [],
   rules: null,
+  traffic: null,
   autopilot: null,
   manual: { ambulance: 'AMB-12', hospital: 'H-MCH' },
   simPhones: [],
@@ -156,7 +159,7 @@ class LiveStore {
           cases = byId(d.cases);
           reports = d.reports;
           ownA = ownH = ownC = true;
-          s = { ...s, status: 'live', ready: true, sim: d.sim, road: d.road, kmRange: d.km_range, gates: d.gates, deadZones: d.dead_zones, cameras: d.cameras ?? [], rules: d.rules, autopilot: d.autopilot ?? null, manual: d.manual ?? s.manual, simPhones: d.sim_phones ?? [] };
+          s = { ...s, status: 'live', ready: true, sim: d.sim, road: d.road, kmRange: d.km_range, gates: d.gates, deadZones: d.dead_zones, cameras: d.cameras ?? [], rules: d.rules, traffic: d.traffic ?? null, autopilot: d.autopilot ?? null, manual: d.manual ?? s.manual, simPhones: d.sim_phones ?? [] };
           break;
         }
         case 'ambulance':
@@ -182,6 +185,9 @@ class LiveStore {
           break;
         case 'sim':
           s = { ...s, autopilot: m.data };
+          break;
+        case 'traffic':
+          s = { ...s, traffic: m.data };
           break;
       }
     }

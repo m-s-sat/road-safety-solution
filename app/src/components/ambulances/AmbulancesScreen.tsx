@@ -5,7 +5,7 @@ import { Kpi, Kpis, PageHead } from '@/components/dash/Dash';
 import * as d from '@/components/dash/styles';
 import { Navbar } from '@/components/layout/Navbar';
 import { LiveMap } from '@/components/map/LiveMap';
-import { AmbulanceLayer, CaseLayer, HospitalLayer, RoadLayer, RouteLine } from '@/components/map/layers';
+import { AmbulanceLayer, CaseLayer, HospitalLayer, RoadLayer, RoadworksLayer, RouteLine } from '@/components/map/layers';
 import { PhoneFrame } from '@/components/sim/PhoneFrame';
 import { CaseKind, LiveTestButton } from '@/components/sim/SimControls';
 import { Button, Card, Notice, Pill } from '@/components/ui';
@@ -157,6 +157,7 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
           <section className={d.mapCard} aria-label="Fleet map">
             <LiveMap className={d.map} fit={fit} fitKey={`${sel?.id ?? 'none'}-${selCase?.id ?? ''}-${live.ready}`} maxFitZoom={13}>
               <RoadLayer road={live.road} />
+              <RoadworksLayer works={live.traffic?.roadworks ?? []} />
               <HospitalLayer hospitals={hospitals} />
               {selOffer && <RouteLine points={selOffer.route} tone="amber" />}
               {selCase && sel?.leg !== 'hospital' && selCase.status !== 'closed' && <RouteLine points={selCase.route_hospital} tone="green" />}

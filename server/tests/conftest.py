@@ -14,6 +14,7 @@ FAST = EngineConfig(
     ambulance_accept_timeout_s=0.4,
     hospital_reply_timeout_s=0.5,
     no_ambulance_retry_s=5.0,
+    traffic_slot="night",  # drive times must not depend on when the tests run
     sim_enabled=False,  # tests answer for every driver and hospital themselves
     case_log_path=None,
 )
