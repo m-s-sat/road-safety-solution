@@ -3,31 +3,49 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Segmented } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { cx } from '@/lib/cx';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
 import type { Case } from '@/lib/types';
 
-/* the case kind tag: a dashed violet SIMULATED tag or a solid green LIVE TEST tag */
+/* the case kind tag: dashed violet SIMULATED, solid green LIVE TEST, outlined cyan REAL */
 const kind = 'inline-flex items-center gap-[5px] rounded-[7px] font-mono leading-[normal] font-bold tracking-[0.08em] whitespace-nowrap';
 const kindSim = 'border border-dashed border-violet/60 bg-(--violet-soft) text-violet';
 const kindLive = 'bg-green text-[#062015] shadow-[0_0_14px_rgba(52,211,153,0.45)]';
+const kindReal = 'border border-cyan/60 bg-(--cyan-soft) text-cyan';
 const kindSize = (small?: boolean) => (small ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-[9px] py-[3px] text-[10.5px]');
 
 const err = 'text-xs text-red';
 /* the small uppercase label over a control in the simulation bar */
 const optLabel = 'font-mono text-[10.5px] leading-[normal] font-semibold tracking-[0.06em] text-dim uppercase';
 
-/** "LIVE TEST" or "SIMULATED": every case says which it is, everywhere. */
-export function CaseKind({ c, small }: { c: Pick<Case, 'sim'>; small?: boolean }) {
-  return c.sim ? (
-    <span className={cx(kind, kindSim, kindSize(small))} title="Made by the simulator, which plays every role">
-      ◆ SIMULATED
-    </span>
-  ) : (
-    <span className={cx(kind, kindLive, kindSize(small))} title="Started by a person; the team plays AMB-12 and the hospital desk">
-      ● LIVE TEST
+/**
+ * Every case says which kind it is, everywhere, matching the server:
+ * SIMULATED (made by the simulator), LIVE TEST (started from the dashboard; the team plays the
+ * ambulance and the hospital desk) or REAL (a phone report, ride mode, a camera or an SMS).
+ */
+export function CaseKind({ c, small }: { c: Pick<Case, 'sim' | 'source'>; small?: boolean }) {
+  if (c.sim) {
+    return (
+      <span className={cx(kind, kindSim, kindSize(small))} title="Made by the simulator, which plays every role">
+        ◆ SIMULATED
+      </span>
+    );
+  }
+  if (c.source === 'live_test') {
+    return (
+      <span className={cx(kind, kindLive, kindSize(small))} title="Started from the dashboard: the team answers as the ambulance and the hospital desk">
+        ● LIVE TEST
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cx(kind, kindReal, kindSize(small))}
+      title="Reported by a phone, ride mode, a camera or SMS. If the team does not answer as the ambulance or hospital within 20 s, the simulator does"
+    >
+      ✚ REAL
     </span>
   );
 }
@@ -36,7 +54,8 @@ function useNextIn() {
   const live = useLive();
   const now = useNow(1000) + live.offset;
   const ap = live.autopilot;
-  const open = Object.values(live.cases).filter((c) => c.status !== 'closed').length;
+  // the server holds new crashes only while this many SIMULATED cases are open; real ones do not count
+  const open = Object.values(live.cases).filter((c) => c.sim && c.status !== 'closed').length;
   if (!ap?.on || ap.next_at == null) return { ap, text: null as string | null };
   const full = open >= ap.max_open;
   const left = Math.max(0, Math.round(ap.next_at - now));
@@ -47,11 +66,18 @@ function useNextIn() {
 export function AutopilotPill() {
   const { ap, text } = useNextIn();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (!ap) return null;
   const toggle = async () => {
     setBusy(true);
-    await api.autopilot({ on: !ap.on }).catch(() => undefined);
-    setBusy(false);
+    setError(null);
+    try {
+      await api.autopilot({ on: !ap.on });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <button
@@ -62,10 +88,21 @@ export function AutopilotPill() {
       )}
       onClick={toggle}
       disabled={busy}
-      title={ap.on ? 'Autopilot is running the whole story. Click to stop.' : 'Run the whole story by itself: crashes, ambulances, hospitals, people'}
+      title={
+        error
+          ? `Could not switch the autopilot: ${error}`
+          : ap.on
+            ? 'Autopilot is running the whole story. Click to stop.'
+            : 'Run the whole story by itself: crashes, ambulances, hospitals, people'
+      }
     >
       <span className={cx('size-2 shrink-0 rounded-full', ap.on ? 'animate-[blink_1.2s_ease-in-out_infinite] bg-green' : 'bg-dim')} aria-hidden />
       {ap.on ? <>Autopilot · {text}</> : <>▶ Autopilot</>}
+      {error && (
+        <span className="text-red" aria-live="polite">
+          · failed
+        </span>
+      )}
     </button>
   );
 }
@@ -84,7 +121,7 @@ export function LiveTestButton({ size = 'md', onStarted }: { size?: 'sm' | 'md' 
       if (onStarted) onStarted(c);
       else router.push(`/demo?case=${c.id}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Server not reachable');
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -131,7 +168,7 @@ export function SimBar({ onCase }: { onCase?: (c: Case) => void }) {
       const r = await fn();
       if (r && typeof r === 'object' && 'created_at' in r) onCase?.(r as Case);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Server not reachable');
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -157,7 +194,7 @@ export function SimBar({ onCase }: { onCase?: (c: Case) => void }) {
           <span className="text-[12.5px] text-muted">
             {ap.on
               ? `${text} · ${ap.made} made so far · the simulator plays every driver, hospital and person nearby`
-              : 'Press start: a simulated crash every few seconds, and every role answers by itself.'}
+              : `Press start: a simulated crash every ${ap.every_s} s (30–90 s, your choice), and every role answers by itself.`}
           </span>
         </div>
       </div>

@@ -78,6 +78,11 @@ class Polyline:
         seg = self.cum[i + 1] - self.cum[i]
         return lerp(self.points[i], self.points[i + 1], (d - self.cum[i]) / seg if seg else 0.0)
 
+    def progress_of(self, p: LatLon) -> float:
+        """Metres along the path to its point nearest p (a plain scan: routes are short)."""
+        i = min(range(len(self.points)), key=lambda k: haversine_m(p, self.points[k]))
+        return self.cum[i]
+
     def remaining(self, d: float) -> list[LatLon]:
         """The part of the path still ahead after d metres."""
         if len(self.points) == 1 or d >= self.length:

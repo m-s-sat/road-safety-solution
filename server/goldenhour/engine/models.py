@@ -131,13 +131,15 @@ class Ambulance:
             self.version += 1
             return True
 
-    def start_leg(self, case_id: str | None, status: AmbStatus, route: Polyline, leg: str, seconds: float) -> None:
+    def start_leg(self, case_id: str | None, status: AmbStatus, route: Polyline, leg: str, seconds: float) -> bool:
+        """Start driving a leg for this case. False if the ambulance is no longer on it."""
         with self.lock:
             if self.case_id != case_id:
-                return
+                return False
             self.status, self.route, self.leg, self.progress_m = status, route, leg, 0.0
             self.speed_mps = route.length / seconds if seconds > 0 and route.length > 0 else FALLBACK_MPS
             self.version += 1
+            return True
 
     def return_to_base(self, route: Polyline, seconds: float) -> None:
         with self.lock:
@@ -215,6 +217,8 @@ class Ambulance:
             self.gps_live, self.gps_at = True, now
             self.trail.append(p)
             self.version += 1
+            if self.route is not None:
+                self.progress_m = max(self.progress_m, self.route.progress_of(p))
             if self.route is not None and haversine_m(p, self.route.points[-1]) < 60:
                 leg, self.route, self.leg = self.leg, None, None
                 return leg, self.case_id
@@ -303,6 +307,13 @@ class Hospital:
         with self.lock:
             self.holds.discard(case_id)
             self.version += 1
+
+    def discharge(self) -> None:
+        """A bed in use is free again (the simulator's patients leave after a while)."""
+        with self.lock:
+            if self.beds_free < self.beds_total:
+                self.beds_free += 1
+                self.version += 1
 
     def set_beds(self, free: int, total: int) -> None:
         with self.lock:
@@ -454,11 +465,14 @@ class Helper:
     arrive_at: float | None = None  # simulated people only: when they reach the scene
     arrived: bool = False
 
-    def view(self) -> dict[str, Any]:
+    def view(self, full: bool = False) -> dict[str, Any]:
+        """full: for the person's own phone. Everyone else sees a real person only roughly
+        (about 100 m) and without their route; simulated people are shown exactly."""
+        exact = full or self.sim
         return {
             "id": self.id,
-            "pos": rounded(self.pos),
-            "route": [rounded(p) for p in self.route],
+            "pos": rounded(self.pos) if exact else (round(self.pos[0], 3), round(self.pos[1], 3)),
+            "route": [rounded(p) for p in self.route] if exact else [],
             "meters": round(self.meters),
             "seconds": round(self.seconds),
             "at": self.at,

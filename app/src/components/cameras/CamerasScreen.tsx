@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
 import { LiveMap } from '@/components/map/LiveMap';
 import { CameraLayer, RoadLayer } from '@/components/map/layers';
 import { Button, Card, Notice, Pill, Segmented } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { clock, where } from '@/lib/format';
 import { useLive } from '@/lib/live-store';
 import type { LatLon } from '@/lib/types';
@@ -66,7 +66,13 @@ export function CamerasScreen() {
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<{ t: number; text: string }[]>([]);
 
+  // undefined until the first snapshot arrives: an alert can still be shown and confirmed
   const cam = live.cameras.find((x) => x.id === camId) ?? live.cameras[0];
+  const shownId = cam?.id ?? camId;
+  const radius = live.rules?.alert_radius_m ?? 2000;
+  const alertCard = useRef<HTMLElement>(null);
+  /** the alert a Confirm is being sent for: a second click must not open a second case */
+  const confirming = useRef<FeedAlert | null>(null);
   const note = useCallback((text: string) => setLog((l) => [{ t: Date.now() / 1000, text }, ...l].slice(0, 8)), []);
 
   // the model downloads only when a real video source is chosen
@@ -79,6 +85,7 @@ export function CamerasScreen() {
   }, [kind, model.status]);
 
   function restart() {
+    confirming.current = null;
     setAlert(null);
     setCaseId(null);
     setError(null);
@@ -86,19 +93,31 @@ export function CamerasScreen() {
   }
 
   async function confirm() {
-    if (!alert || !cam) return;
+    if (!alert || confirming.current === alert) return;
+    const a = alert;
+    const id = shownId;
+    confirming.current = a;
     setSending(true);
     setError(null);
     try {
-      const created = await api.cameraCrash(cam.id, alert.score);
+      const created = await api.cameraCrash(id, a.score);
+      if (confirming.current !== a) return; // cleared or another camera picked meanwhile
       setCaseId(created.id);
-      note(`${cam.id}: confirmed → ${created.id}`);
+      note(`${id}: confirmed → ${created.id}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not reach the server');
+      if (confirming.current === a) confirming.current = null; // let the operator try again
+      setError(errorText(e));
     } finally {
       setSending(false);
     }
   }
+
+  // the alert card can open below the fold (on a phone, or under the feed): bring it into view
+  useEffect(() => {
+    if (!alert) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    alertCard.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [alert]);
 
   const onAlert = useCallback(
     (a: FeedAlert) => {
@@ -236,8 +255,9 @@ export function CamerasScreen() {
           </div>
 
           <div className={col}>
-            {alert && cam && (
+            {alert && (
               <section
+                ref={alertCard}
                 className={cx(
                   'grid gap-3 rounded-card border border-red/60 bg-[linear-gradient(160deg,rgba(255,90,106,0.16),var(--panel)_55%)] p-4 shadow-[0_0_0_4px_rgba(255,90,106,0.06),var(--shadow-card)]',
                   wide,
@@ -245,21 +265,21 @@ export function CamerasScreen() {
                 aria-live="assertive"
               >
                 <div className={toolbar}>
-                  <div className="min-w-0 font-display text-[19px] font-bold leading-[normal] wrap-anywhere">Possible crash · {cam.id}</div>
+                  <div className="min-w-0 font-display text-[19px] font-bold leading-[normal] wrap-anywhere">Possible crash · {shownId}</div>
                   <Pill tone="red" dot pulse>
                     score {alert.score.toFixed(2)}
                   </Pill>
                 </div>
                 <p className={hint}>
-                  {where(cam.km, cam.side)}. Vehicles #{alert.a} and #{alert.b} touched at {alert.peak.toFixed(1)} sizes/s and stayed still {RULE_DEFAULTS.stillS} s.
+                  {cam ? `${where(cam.km, cam.side)}. ` : ''}Vehicles #{alert.a} and #{alert.b} touched at {alert.peak.toFixed(1)} sizes/s and stayed still {RULE_DEFAULTS.stillS} s.
                   The score ranks alerts; it is not a probability.
                 </p>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="w-full rounded-[10px] border border-line" src={alert.snapshot} alt={`Snapshot from ${cam.id} at the moment of the alert`} />
+                <img className="w-full rounded-[10px] border border-line" src={alert.snapshot} alt={`Snapshot from ${shownId} at the moment of the alert`} />
                 {caseId ? (
                   <>
                     <Notice tone="green">
-                      Case {caseId} opened: ambulance and bed are being booked, and phones within 2 km are alerted.
+                      Case {caseId} opened: ambulance and bed are being booked, and phones within {radius / 1000} km are alerted.
                     </Notice>
                     <div className={pair}>
                       <Link href={`/control?case=${caseId}`}>
@@ -272,12 +292,12 @@ export function CamerasScreen() {
                   </>
                 ) : (
                   <div className={pair}>
-                    <Button variant="danger" onClick={confirm} disabled={sending}>
+                    <Button variant="danger" onClick={() => void confirm()} disabled={sending}>
                       {sending ? 'Sending…' : 'Confirm · start response'}
                     </Button>
                     <Button
                       onClick={() => {
-                        note(`${cam.id}: marked false alarm`);
+                        note(`${shownId}: marked false alarm`);
                         restart();
                       }}
                     >

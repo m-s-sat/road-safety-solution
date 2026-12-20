@@ -5,7 +5,7 @@ import { PhoneShell } from '@/components/layout/PhoneShell';
 import { LiveMap } from '@/components/map/LiveMap';
 import { CaseLayer, RoadLayer, RouteLine, YouMarker } from '@/components/map/layers';
 import { Button, Dialog, Empty, Notice, Pill, Segmented } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { config, type Lang } from '@/lib/config';
 import { cx } from '@/lib/cx';
 import { SEVERITY, dist, mins, mmss, where } from '@/lib/format';
@@ -48,6 +48,9 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [call, setCall] = useState(false);
+  /** case id "Getting worse" is being sent for, then was sent for */
+  const [worseBusy, setWorseBusy] = useState(false);
+  const [worseSent, setWorseSent] = useState<string | null>(null);
   const radius = live.rules?.alert_radius_m ?? 2000;
 
   const nearby = useMemo(() => {
@@ -75,18 +78,23 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
     try {
       setHelper(await api.going(c.id, deviceId, geo.pos[0], geo.pos[1]));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No network. Head to the crash using the address above.');
+      setError(errorText(e, 'Could not send. Head to the crash using the address above.'));
     } finally {
       setBusy(false);
     }
   }
 
   async function worse() {
-    if (!c) return;
+    if (!c || worseBusy) return;
+    setWorseBusy(true);
+    setError(null);
     try {
       await api.worse(c.id);
+      setWorseSent(c.id);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not send');
+      setError(errorText(e, 'Could not send'));
+    } finally {
+      setWorseBusy(false);
     }
   }
 
@@ -122,6 +130,9 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
 
   const sev = SEVERITY[c.severity];
   const mapPoints: LatLon[] = helper ? [geo.pos, c.pos] : [];
+  // safety rule: never dial an emergency number while testing (demo build, simulated case or
+  // the server running the simulation)
+  const testing = config.demoMode || c.sim || live.sim;
 
   return (
     <PhoneShell title="Nearby alert" right={langSwitch}>
@@ -173,10 +184,11 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
       )}
 
       {error && <Notice tone="red">{error}</Notice>}
+      {worseSent === c.id && <Notice tone="amber">Sent: the ambulance crew and control room now see that it is getting worse.</Notice>}
 
       <div className={pair}>
-        <Button variant="outlineRed" className={cx(tap, wrapText)} onClick={worse}>
-          Getting worse
+        <Button variant="outlineRed" className={cx(tap, wrapText)} onClick={worse} disabled={worseBusy}>
+          {worseBusy ? 'Sending…' : 'Getting worse'}
         </Button>
         <Button variant="danger" className={cx(tap, wrapText)} onClick={() => setCall(true)}>
           📞 Call 112
@@ -188,9 +200,9 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
       </div>
 
       <Dialog open={call} onClose={() => setCall(false)}>
-        <h2 className="text-[20px]">{config.demoMode ? 'Demo mode: no call made' : 'Call 112?'}</h2>
+        <h2 className="text-[20px]">{testing ? (config.demoMode ? 'Demo mode: no call made' : 'Test: no call made') : 'Call 112?'}</h2>
         <p className="muted text-[14px] leading-normal">
-          {config.demoMode
+          {testing
             ? 'In a real alert this button dials 112. While we test, it never calls emergency numbers.'
             : 'This opens your phone dialer with 112.'}
         </p>
@@ -198,7 +210,7 @@ export function AlertScreen({ caseParam }: { caseParam?: string }) {
           <Button className={tap} onClick={() => setCall(false)}>
             Close
           </Button>
-          {!config.demoMode && (
+          {!testing && (
             <a href="tel:112">
               <Button variant="danger" className={tap}>
                 Call 112

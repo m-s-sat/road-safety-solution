@@ -1,17 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PhoneShell } from '@/components/layout/PhoneShell';
 import { Button, Notice, Pill, Segmented } from '@/components/ui';
-import { ApiError } from '@/lib/api';
+import { errorText } from '@/lib/api';
 import { config, type Lang } from '@/lib/config';
 import { SEVERITY, mmss } from '@/lib/format';
 import { useGeolocation, useLocationChoice, useNow } from '@/lib/hooks';
 import { t, type Key } from '@/lib/i18n';
 import { useLive } from '@/lib/live-store';
-import { flushOutbox, queuedCount, sendReport } from '@/lib/outbox';
-import type { Answers, Direction } from '@/lib/types';
+import { sendReport, useOutbox } from '@/lib/outbox';
+import type { Answers, Case, Direction } from '@/lib/types';
 import { cx } from '@/lib/cx';
 import { LocationLine } from './LocationLine';
 import { box, boxTitle, h1, hero, kicker, pair, small, statusTitle, sub, tap } from './styles';
@@ -81,31 +81,30 @@ export function ReportScreen() {
   const geo = useGeolocation(false, real);
   const [dir, setDir] = useState<Direction | null>(null);
   const [ans, setAns] = useState<Record<keyof Answers, Tri>>({ awake: undefined, breathing: undefined, heavy_bleeding: undefined, trapped: undefined });
-  const [caseId, setCaseId] = useState<string | null>(null);
-  const [queued, setQueued] = useState(0);
+  // the case this phone reported: shown from the server's answer at once, then kept current by the live feed
+  const [sent, setSent] = useState<Case | null>(null);
+  const caseId = sent?.id ?? null;
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const live = useLive();
   const now = useNow(1000) + live.offset;
+  // saved reports are retried by the phone frame (PhoneShell); this shows what happened
+  const outbox = useOutbox();
+  const queued = outbox.queued;
+  // real GPS chosen but no fix yet: the position would still be the demo spot
+  const waitingGps = real && geo.demo && !geo.error;
 
-  // send anything left from a no-network moment as soon as we can
+  // a report saved earlier went through: show its case
+  const seenSent = useRef(outbox.sent.length);
   useEffect(() => {
-    setQueued(queuedCount());
-    const retry = () =>
-      flushOutbox().then((sent) => {
-        if (sent.length) setCaseId(sent[sent.length - 1].id);
-        setQueued(queuedCount());
-      });
-    retry();
-    window.addEventListener('online', retry);
-    const id = setInterval(retry, 15000);
-    return () => {
-      window.removeEventListener('online', retry);
-      clearInterval(id);
-    };
-  }, []);
+    const n = outbox.sent.length;
+    const mine = outbox.sent.slice(seenSent.current).filter((x) => x.source === 'report');
+    if (mine.length) setSent(mine[mine.length - 1]);
+    seenSent.current = n;
+  }, [outbox.sent]);
 
   async function send() {
+    if (sending || waitingGps) return;
     setSending(true);
     setError(null);
     const answers: Answers = {
@@ -116,16 +115,15 @@ export function ReportScreen() {
     };
     try {
       const r = await sendReport({ lat: geo.pos[0], lon: geo.pos[1], direction: dir, answers, source: 'report' });
-      if (r.sent) setCaseId(r.case.id);
-      else setQueued(r.queued);
+      if (r.sent) setSent(r.case);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not send');
+      setError(errorText(e, 'Could not send'));
     } finally {
       setSending(false);
     }
   }
 
-  const c = caseId ? live.cases[caseId] : null;
+  const c = sent ? live.cases[sent.id] ?? sent : null;
   const amb = c?.ambulance_id ? live.ambulances[c.ambulance_id] : null;
   const hosp = c?.hospital_id ? live.hospitals[c.hospital_id] : null;
   const smsBody = encodeURIComponent(`CRASH ${geo.pos[0].toFixed(5)},${geo.pos[1].toFixed(5)} ${dir ?? ''}`.trim());
@@ -174,7 +172,7 @@ export function ReportScreen() {
             Open first-aid steps →
           </Button>
         </Link>
-        <Button className={tap} onClick={() => setCaseId(null)}>
+        <Button className={tap} onClick={() => setSent(null)}>
           Report another crash
         </Button>
       </PhoneShell>
@@ -196,6 +194,7 @@ export function ReportScreen() {
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
+            aria-pressed={dir === 'N'}
             className={cx(dirBtn, dir === 'N' ? dirOn : dirOff)}
             onClick={() => setDir(dir === 'N' ? null : 'N')}
           >
@@ -203,6 +202,7 @@ export function ReportScreen() {
           </button>
           <button
             type="button"
+            aria-pressed={dir === 'S'}
             className={cx(dirBtn, dir === 'S' ? dirOn : dirOff)}
             onClick={() => setDir(dir === 'S' ? null : 'S')}
           >
@@ -219,13 +219,15 @@ export function ReportScreen() {
 
       {queued > 0 && (
         <Notice tone="amber">
-          No network. {queued} report{queued > 1 ? 's are' : ' is'} saved on this phone and will be sent the moment the signal comes back.
+          Not sent yet: no network, or the server is not answering. {queued} report{queued > 1 ? 's are' : ' is'} saved on this phone and
+          will be sent by itself as soon as it can.
         </Notice>
       )}
+      {outbox.refused && <Notice tone="red">The server refused a saved report: {outbox.refused}</Notice>}
       {error && <Notice tone="red">{error}</Notice>}
 
-      <Button variant="danger" size="lg" block onClick={send} disabled={sending}>
-        {sending ? 'Sending…' : t('send', lang)}
+      <Button variant="danger" size="lg" block onClick={send} disabled={sending || waitingGps}>
+        {sending ? 'Sending…' : waitingGps ? 'Waiting for GPS…' : t('send', lang)}
       </Button>
       {config.smsFallbackNumber && (
         <a href={`sms:${config.smsFallbackNumber}?body=${smsBody}`} className="block">

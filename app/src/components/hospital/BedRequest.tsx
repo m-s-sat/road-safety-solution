@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Chip, Notice, Pill, Ring } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { CAP_LABEL, SEVERITY, mins, where } from '@/lib/format';
 import type { Ask, Case, Hospital } from '@/lib/types';
 
@@ -36,7 +36,7 @@ export function BedRequest({ c, ask, hospital, now }: { c: Case; ask: Ask; hospi
     try {
       await api.hospitalReply(hospital.id, c.id, accept, accept ? undefined : sent ?? undefined);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not send');
+      setError(errorText(e, 'Could not send'));
     } finally {
       setSending(false);
     }

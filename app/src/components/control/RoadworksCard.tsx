@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Card, Notice, Pill, Segmented, SimBadge } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { clock } from '@/lib/format';
 import type { Direction, Traffic } from '@/lib/types';
 
@@ -31,7 +31,7 @@ export function RoadworksCard({ traffic, kmRange }: { traffic: Traffic | null; k
     try {
       await api.addRoadworks({ side, from_km: Number(from), to_km: Number(to), kind, minutes: Number(minutes) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not reach the server');
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -42,7 +42,7 @@ export function RoadworksCard({ traffic, kmRange }: { traffic: Traffic | null; k
     try {
       await api.clearRoadworks(id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not reach the server');
+      setError(errorText(e));
     }
   }
 

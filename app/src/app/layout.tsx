@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono, Space_Grotesk } from 'next/font/google';
+import { ConnectionGate } from '@/components/layout/ConnectionGate';
 import 'leaflet/dist/leaflet.css';
 import './globals.css';
 import './map.css';
@@ -26,7 +27,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // grammar and colour-picker tools, dark mode) add attributes to <html> and <body> before
     // React loads. It does not reach into the page, so real mismatches still show.
     <html lang="en" className={`${space.variable} ${inter.variable} ${jet.variable}`} suppressHydrationWarning>
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        {/* screens stay locked until the live connection to the server is up (the hosted server sleeps) */}
+        <ConnectionGate>{children}</ConnectionGate>
+      </body>
     </html>
   );
 }

@@ -172,3 +172,58 @@ def test_closed_road_reroutes_an_ambulance_already_driving(engine) -> None:
     c = wait_for(lambda: (c := engine.get_case(cid)) and c["rerouted"] and c)
     assert c["rerouted"]["ambulance_id"] == amb and c["rerouted"]["leg"] == "scene"
     assert any("re-routed" in t["text"] for t in c["timeline"])
+
+
+def _close_a_case(engine) -> str:
+    cid = crash_at(engine)["id"]
+    amb = engine.get_case(cid)["offers"][0]["ambulance_id"]
+    engine.ambulance_reply(amb, cid, True)
+    engine.hospital_reply(engine.get_case(cid)["asks"][0]["hospital_id"], cid, True)
+    engine.arrived_by_hand(cid)
+    engine.onboard(cid)
+    assert engine.arrived_by_hand(cid)["status"] == "closed"
+    return cid
+
+
+def test_a_closed_case_stays_closed(engine) -> None:
+    cid = _close_a_case(engine)
+    beds = {hid: h.beds_free for hid, h in engine.hospitals.items()}
+    for step in (engine.rebook, engine.worse, engine.onboard, engine.arrived_by_hand):
+        with pytest.raises(Conflict):
+            step(cid)
+    c = engine.get_case(cid)
+    assert c["status"] == "closed" and engine.open_cases() == 0
+    assert {hid: h.beds_free for hid, h in engine.hospitals.items()} == beds, "no bed held for a closed case"
+
+
+def test_another_hospital_while_driving_waits_for_the_next_yes(engine) -> None:
+    _beds_everywhere(engine)
+    cid = crash_at(engine)["id"]
+    engine.ambulance_reply(engine.get_case(cid)["offers"][0]["ambulance_id"], cid, True)
+    first = engine.get_case(cid)["asks"][0]["hospital_id"]
+    engine.hospital_reply(first, cid, True)
+    engine.arrived_by_hand(cid)
+    assert engine.onboard(cid)["status"] == "to_hospital"
+    c = engine.rebook(cid)  # the crew asks for another hospital on the way
+    assert c["status"] == "on_scene" and c["hospital_id"] is None
+    engine.arrived_by_hand(cid)  # pressing "arrived" now must not fail (it used to raise KeyError)
+    nxt = engine.get_case(cid)["asks"][-1]["hospital_id"]
+    c = engine.hospital_reply(nxt, cid, True)
+    assert c["status"] == "to_hospital" and c["hospital_id"] == nxt
+    assert engine.arrived_by_hand(cid)["status"] == "closed"
+
+
+def test_when_every_hospital_says_no_the_search_starts_again(engine) -> None:
+    _beds_everywhere(engine)
+    cid = crash_at(engine)["id"]
+    for _ in range(20):
+        c = engine.get_case(cid)
+        pending = [a for a in c["asks"] if a["status"] == "pending"]
+        if not pending:
+            break
+        engine.hospital_reply(pending[0]["hospital_id"], cid, False, "No ICU bed")
+    asked = len(engine.get_case(cid)["asks"])
+    assert engine.cases[cid].pending_ask() is None
+    # FAST retries after no_ambulance_retry_s (5 s): the same hospitals are asked again
+    c = wait_for(lambda: (c := engine.get_case(cid)) and len(c["asks"]) > asked and c, timeout=8)
+    assert c["asks"][-1]["status"] == "pending"

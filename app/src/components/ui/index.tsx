@@ -111,10 +111,14 @@ export function Chip({ on, onClick, children }: { on?: boolean; onClick?: () => 
   );
 }
 
-export function SimBadge({ label = 'SIMULATED DATA' }: { label?: string }) {
+/** `compact`: smaller, for a phone header. */
+export function SimBadge({ label = 'SIMULATED DATA', compact }: { label?: string; compact?: boolean }) {
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-violet/60 bg-violet/14 px-2.5 py-1 font-mono text-[10.5px] font-bold tracking-[0.08em] whitespace-nowrap text-violet"
+      className={cx(
+        'inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-violet/60 bg-violet/14 px-2.5 py-1 font-mono text-[10.5px] font-bold tracking-[0.08em] whitespace-nowrap text-violet',
+        compact && 'gap-1 rounded-md px-1.5 py-px text-[9.5px] tracking-[0.06em]',
+      )}
       title="Everything on this screen is made up for the demo"
     >
       ◆ {label}

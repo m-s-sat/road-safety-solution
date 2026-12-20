@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,8 @@ class CrashIn(BaseModel):
     direction: Literal["N", "S"] | None = None
     answers: AnswersIn = AnswersIn()
     source: Literal["report", "detector"] = "report"
+    # made by the phone once per report, so a resend from its outbox does not open a second case
+    client_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class CameraCrashIn(BaseModel):
@@ -64,7 +66,7 @@ class GoingIn(BaseModel):
 
 
 class NotesIn(BaseModel):
-    notes: list[str] = Field(default_factory=list, max_length=12)
+    notes: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=12)
 
 
 class BedsIn(BaseModel):

@@ -100,6 +100,10 @@ export function Navbar() {
           })}
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-2.5">
+          {/* every desktop width says the data is simulated: short below 1640 px so the bar never overflows */}
+          <span className="hidden shrink-0 lg:inline-flex 3xl:hidden">
+            <SimBadge label="SIM" compact />
+          </span>
           <span className="hidden 3xl:inline-flex">
             <SimBadge />
           </span>

@@ -39,7 +39,7 @@ from .graph import AMBULANCE, Route
 from .models import AmbStatus, Ambulance, Case, CaseStatus, Device, Hospital
 from .notify import CaseLog, SmsGateway
 from .planning import CoveragePlanner
-from .sim import Simulator
+from .sim import SIM_PHONE, Simulator
 from .spatial import GridIndex
 from .timing_wheel import TimerHandle, TimingWheel
 from .traffic import MAX_WORKS_KM, MIN_WORKS_KM, TRAFFIC, WORKS_KINDS, Roadworks, build_weights, slot_at
@@ -51,6 +51,11 @@ log = logging.getLogger(__name__)
 # GPS from a phone riding in an ambulance (test drive)
 GPS_STALE_S = 20.0  # no fix for this long: the phone stopped sharing, the simulator drives again
 GPS_MAX_OFF_ROAD_M = 2000.0  # a fix farther than this from the simulated road is refused
+MAX_DEVICES = 5000  # phones registered for alerts; the oldest real one is forgotten beyond this
+MAX_OPEN_REAL = 25  # open real (not simulated) cases at once, so the public demo cannot be flooded
+KEEP_CLOSED = 300  # closed cases kept in memory; older ones are dropped (the log file keeps them)
+BED_TURNOVER_S = 1800.0  # simulated time a patient keeps a bed before the demo frees it
+REPORT_DEDUP_S = 600.0  # a report resent with the same client_id within this long is not a new case
 
 
 class Engine:
@@ -79,10 +84,15 @@ class Engine:
         self.hosp_grid: GridIndex[str] = GridIndex(cfg.grid_cell_m, world.ref_lat)
         for h in self.hospitals.values():
             self.hosp_grid.upsert(h.id, h.pos)
+        self._registry = threading.Lock()  # leaf lock: case registry, ids, reports, devices
         self.devices: dict[str, Device] = {}
         self.device_grid: GridIndex[str] = GridIndex(cfg.grid_cell_m, world.ref_lat)
         for did, pos in world.devices:
             self._put_device(Device(did, pos))
+        # simulated phones never move, so their map dots are listed once here: the device dict
+        # grows from API threads and must not be scanned while it changes
+        self._sim_phone_pts = [rounded(pos) for did, pos in world.devices if did.startswith(SIM_PHONE)]
+        self._recent_reports: dict[str, tuple[str, float]] = {}  # client_id -> (case id, when)
         if (amb := self.fleet.get(cfg.sim_manual_ambulance)) is not None:
             amb.auto = False
         if (hosp := self.hospitals.get(cfg.sim_manual_hospital)) is not None:
@@ -105,7 +115,6 @@ class Engine:
 
         self.cases: dict[str, Case] = {}
         self.reports: deque[dict[str, Any]] = deque(maxlen=100)
-        self._registry = threading.Lock()  # leaf lock: case registry, ids, reports
         self._ids = itertools.count(1)
 
         self.dispatcher = AmbulanceDispatcher(self)
@@ -113,6 +122,7 @@ class Engine:
         self.alerts = NearbyAlerter(self)
         self.planner = CoveragePlanner(self)
         self.sim: Simulator | None = Simulator(self) if cfg.sim_enabled else None
+        self._stopping = threading.Event()
         self.refresh_weights(force=True)
 
     @classmethod
@@ -123,10 +133,24 @@ class Engine:
         self.shards.start()
         self.wheel.start()
         if self.sim:
-            self.sim.start()
+            self.sim.start()  # its tick also does the upkeep below
+        else:
+            self._upkeep_thread = threading.Thread(target=self._upkeep, name="upkeep", daemon=True)
+            self._upkeep_thread.start()
         log.info("engine started: %d shards, %d road nodes, %d edges", self.shards.size, self.graph.size, self.graph.edge_count)
 
+    def _upkeep(self) -> None:
+        """Without the simulator: still end roadworks, change traffic slots and hand back
+        ambulances whose phone went quiet."""
+        while not self._stopping.wait(1.0):
+            try:
+                self.expire_gps()
+                self.refresh_weights()
+            except Exception:
+                log.exception("upkeep failed")
+
     def stop(self) -> None:
+        self._stopping.set()
         if self.sim:
             self.sim.stop()
         self.wheel.stop()
@@ -311,6 +335,8 @@ class Engine:
                 return
             dst, place = self.hosp_nodes[case.hospital_id], self.hospitals[case.hospital_id].name
         route = self.cached_route(src, dst, AMBULANCE)
+        if route is None:  # e.g. on a diversion lane that just closed again: start from the road
+            route = self.cached_route(self.graph.snap(amb.pos), dst, AMBULANCE)
         if route is None:
             case.log(now, f"Road closed ahead of {aid} and no other way to {place} · keeps its route")
             return
@@ -325,8 +351,17 @@ class Engine:
         self.publish_ambulance(amb)
 
     def _put_device(self, d: Device) -> None:
-        self.devices[d.id] = d
+        with self._registry:
+            self.devices.pop(d.id, None)  # re-insert, so the dict stays oldest-first
+            self.devices[d.id] = d
+            gone = None
+            if len(self.devices) > MAX_DEVICES:
+                gone = next((k for k in self.devices if not k.startswith(SIM_PHONE)), None)
+                if gone is not None:
+                    del self.devices[gone]
         self.device_grid.upsert(d.id, d.pos)
+        if gone is not None:
+            self.device_grid.remove(gone)
 
     def _ambulance(self, aid: str) -> Ambulance:
         if aid not in self.fleet:
@@ -360,7 +395,7 @@ class Engine:
         case.demo_spot = self._demo_spot(case)
         with self._registry:
             self.cases[case_id] = case
-        kind = "simulated" if case.sim else "live test"
+        kind = "simulated" if case.sim else "live test" if source == "live_test" else "real"
         case.log(now, f"Crash reported ({source}, {kind}) · {severity.value} · {RULES_VERSION}")
         if note:
             case.log(now, note)
@@ -395,6 +430,8 @@ class Engine:
         self.publish_ambulance(amb)
 
     def onboard_step(self, case: Case) -> None:
+        if case.closed:
+            raise Conflict("This case is closed")
         if case.ambulance_id is None:
             raise Conflict("No ambulance on this case yet")
         if case.onboard:
@@ -408,25 +445,28 @@ class Engine:
             self.start_hospital_leg(case)
         else:
             case.status = CaseStatus.ON_SCENE
-            case.log(now, "Patient on board · waiting for a bed (hospital loop still asking)")
+            case.log(now, "Patient on board · waiting for a bed")
 
     def start_hospital_leg(self, case: Case) -> None:
         amb = self.fleet[case.ambulance_id]  # type: ignore[index]
         hid = case.hospital_id
         assert hid is not None
-        points, seconds = case.route_hospital, case.eta_hospital_s or 0.0
-        if not points or haversine_m(amb.pos, points[0]) > 150:
-            route = self.cached_route(self.graph.snap(amb.pos), self.hosp_nodes[hid], AMBULANCE)
-            if route is None:
-                raise Conflict("No road route to the hospital")
-            points, seconds = route.points, route.seconds
-            case.route_hospital, case.eta_hospital_s = points, seconds
-        amb.start_leg(case.id, AmbStatus.TO_HOSPITAL, Polyline(points), "hospital", seconds)
+        # from where the ambulance is now, on today's roads: roadworks may have changed since
+        # the bed was held (cached, so this is cheap)
+        route = self.cached_route(self.graph.snap(amb.pos), self.hosp_nodes[hid], AMBULANCE)
+        if route is None:
+            raise Conflict("No road route to the hospital")
+        points, seconds = route.points, route.seconds
+        case.route_hospital, case.eta_hospital_s = points, seconds
+        if not amb.start_leg(case.id, AmbStatus.TO_HOSPITAL, Polyline(points), "hospital", seconds):
+            return  # the ambulance has left this case (handed over already): nothing to drive
         case.status = CaseStatus.TO_HOSPITAL
         case.log(self.clock(), f"Driving to {self.hospitals[hid].name} · {mins(seconds)} · pre-alert sent")
         self.publish_ambulance(amb)
 
     def _arrived_by_hand(self, case: Case) -> None:
+        if case.closed:
+            raise Conflict("This case is closed")
         if case.ambulance_id is None:
             raise Conflict("No ambulance on this case")
         leg = "hospital" if case.status is CaseStatus.TO_HOSPITAL else "scene"
@@ -434,14 +474,22 @@ class Engine:
         self.arrived(case, case.ambulance_id, leg)
 
     def _close(self, case: Case, amb: Ambulance) -> None:
+        if case.hospital_id is None:
+            raise Conflict("No bed is held for this patient yet")
         now = self.clock()
-        h = self.hospitals[case.hospital_id]  # type: ignore[index]
+        h = self.hospitals[case.hospital_id]
         h.admit(case.id)
         amb.free(case.id)
         case.status = CaseStatus.CLOSED
         case.mark("at_hospital", now)
         case.log(now, f"Handed over at {h.name}")
         self.publish_hospital(h)
+        # the search state is not needed any more (it is the bulk of a case's memory)
+        case.amb_heap, case.amb_tree, case.amb_nodes, case.bed_heap = [], {}, {}, []
+        self._prune_closed()
+        if self.sim:
+            # simulated patients leave after a while, so the demo's beds do not run out
+            self.after(BED_TURNOVER_S / self.sim.speed, case.id, self._discharge, h.id)
         if self.case_log:
             record = {
                 "id": case.id, "source": case.source, "severity": case.severity.value, "km": case.km,
@@ -454,6 +502,18 @@ class Engine:
             back = self.cached_route(self.graph.snap(amb.pos), self.graph.snap(amb.base), AMBULANCE)
             if back is not None and back.meters > 0:
                 amb.return_to_base(Polyline(back.points), back.seconds)
+
+    def _discharge(self, _case: Case, hid: str) -> None:
+        h = self.hospitals[hid]
+        h.discharge()
+        self.publish_hospital(h)
+
+    def _prune_closed(self) -> None:
+        """Forget the oldest closed cases beyond KEEP_CLOSED (the screens show the last 60)."""
+        with self._registry:
+            closed = [cid for cid, c in self.cases.items() if c.closed]
+            for cid in closed[: max(0, len(closed) - KEEP_CLOSED)]:
+                del self.cases[cid]
 
     def _notes(self, case: Case, notes: list[str]) -> None:
         clean = list(dict.fromkeys(n.strip()[:60] for n in notes if n.strip()))[:12]
@@ -471,11 +531,43 @@ class Engine:
         source: str = "report",
         note: str | None = None,
         sim: bool = False,
+        client_id: str | None = None,
     ) -> dict[str, Any]:
+        """Open a case. A phone resending a queued report (same client_id) gets the case it
+        already opened, not a second one. Real cases are capped so the public demo server
+        cannot be flooded."""
         with self._registry:
-            case_id = f"C-{next(self._ids):04d}"
+            now = self.clock()
+            for k in [k for k, (_, at) in self._recent_reports.items() if now - at > REPORT_DEDUP_S]:
+                del self._recent_reports[k]
+            seen = self._recent_reports.get(client_id) if client_id else None
+            dup = seen[0] if seen is not None else None
+            if dup is None:
+                if not sim and sum(1 for c in self.cases.values() if not c.closed and not c.sim) >= MAX_OPEN_REAL:
+                    raise Conflict("Too many open cases on the demo server. Try again in a few minutes.")
+                case_id = f"C-{next(self._ids):04d}"
+                if client_id:
+                    self._recent_reports[client_id] = (case_id, now)
+        if dup is not None:
+            return self._wait_view(dup)
         a = answers if isinstance(answers, Answers) else Answers(**(answers or {}))
-        return self.shards.call(case_id, self._open_case, case_id, (lat, lon), direction, a, source, note, sim)
+        try:
+            return self.shards.call(case_id, self._open_case, case_id, (lat, lon), direction, a, source, note, sim)
+        except Exception:
+            if client_id:  # no case was opened: a resend must be tried again, not waited for
+                with self._registry:
+                    if self._recent_reports.get(client_id, ("",))[0] == case_id:
+                        del self._recent_reports[client_id]
+            raise
+
+    def _wait_view(self, case_id: str) -> dict[str, Any]:
+        """The view of a case another request is opening right now (a resent report)."""
+        for _ in range(100):
+            case = self.cases.get(case_id)
+            if case is not None and case.view is not None:
+                return case.view
+            time.sleep(0.05)
+        raise Conflict("That report is still being opened. Try again.")
 
     def camera_crash(self, camera_id: str, score: float | None = None, sim: bool = False) -> dict[str, Any]:
         """A crash a highway camera spotted and an operator confirmed. Nobody has answered the
@@ -550,9 +642,9 @@ class Engine:
             return mine.km, mine.side
         return pick[1], pick[2]
 
-    def open_cases(self) -> int:
+    def open_cases(self, sim_only: bool = False) -> int:
         with self._registry:
-            return sum(1 for c in self.cases.values() if not c.closed)
+            return sum(1 for c in self.cases.values() if not c.closed and (c.sim or not sim_only))
 
     def publish_sim(self) -> None:
         if self.sim:
@@ -653,10 +745,14 @@ class Engine:
         return h.view()
 
     def register_device(self, device_id: str, lat: float, lon: float, lang: str = "en", phone: str | None = None) -> dict[str, Any]:
+        if device_id.startswith(SIM_PHONE):
+            raise Conflict("That device id is reserved for the simulator")
         keep = phone if phone and phone in self.sms.allowlist else None
         self._put_device(Device(device_id, (lat, lon), lang, keep))
-        note = None if keep or not phone else "SMS goes only to the team's test phones"
-        return {"device_id": device_id, "sms": keep is not None, "note": note}
+        # the same answer whether or not the number is a team phone, so nobody can use this
+        # to find out which numbers are on the allow-list
+        note = "SMS goes only to the team's test phones" if phone else None
+        return {"device_id": device_id, "note": note}
 
     def first_aid(self, severity: str, lang: str = "en") -> dict[str, Any]:
         return self.cards.get(severity, lang)
@@ -677,7 +773,7 @@ class Engine:
             "sim": self.cfg.sim_enabled,
             "autopilot": self.sim.autopilot.view() if self.sim else None,
             "manual": {"ambulance": self.cfg.sim_manual_ambulance, "hospital": self.cfg.sim_manual_hospital},
-            "sim_phones": [rounded(d.pos) for d in self.devices.values() if d.id.startswith("sim-phone-")],
+            "sim_phones": self._sim_phone_pts,
             "km_range": list(self.world.km_range),
             "road": self.world.road,
             "gates": self.world.gates,

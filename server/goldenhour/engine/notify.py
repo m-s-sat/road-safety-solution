@@ -42,8 +42,15 @@ class SmsGateway:
         return self.enabled and bool(self.url)
 
     def send(self, numbers: Iterable[str], text: str) -> list[str]:
+        try:
+            return self._send(numbers, text)
+        except Exception:
+            log.exception("SMS: sending failed")
+            return []
+
+    def _send(self, numbers: Iterable[str], text: str) -> list[str]:
         wanted = set(numbers)
-        allowed = sorted(n for n in wanted if n in self.allowlist)
+        allowed = sorted(n for n in wanted if n in self.allowlist and not never_text(n))
         if len(allowed) < len(wanted):
             log.warning("SMS: %d number(s) not on the team allow-list were skipped", len(wanted) - len(allowed))
         if not allowed:
@@ -65,6 +72,15 @@ class SmsGateway:
         except OSError as exc:
             log.warning("SMS gateway unreachable: %s", exc)
             return []
+
+
+EMERGENCY_NUMBERS = frozenset({"100", "101", "102", "108", "112", "1033", "1073", "1091", "1098"})
+
+
+def never_text(number: str) -> bool:
+    """Emergency and other short numbers are never texted, even if put on the allow-list."""
+    digits = "".join(ch for ch in number if ch.isdigit())
+    return len(digits) < 10 or digits in EMERGENCY_NUMBERS
 
 
 class CaseLog:

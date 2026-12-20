@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { SimBadge } from '@/components/ui';
 import { cx } from '@/lib/cx';
+import { useLive } from '@/lib/live-store';
+import { useOutboxRetry } from '@/lib/outbox';
 import { ConnPill } from './ConnPill';
 import { Logo } from './Logo';
 import { PHONE_LINKS } from './links';
@@ -43,6 +45,9 @@ export function PhoneShell({
 }) {
   const path = usePathname();
   const embedded = useEmbedded();
+  const live = useLive();
+  // reports saved with no network go out from whichever phone screen is open
+  useOutboxRetry();
   return (
     <div className={cx('flex min-h-dvh justify-center', embedded ? 'block' : 'md:items-start md:gap-9 md:px-6 md:pt-7 md:pb-10')}>
       {!embedded && (
@@ -87,7 +92,11 @@ export function PhoneShell({
           <Logo compact />
           <div className="grid min-w-0 gap-0.5">
             <strong className="truncate font-display text-base">{title}</strong>
-            <ConnPill />
+            <div className="flex min-w-0 items-center gap-1.5">
+              <ConnPill />
+              {/* every phone screen says so while the server runs the simulation */}
+              {live.sim && <SimBadge label="SIMULATED" compact />}
+            </div>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">{right}</div>
         </header>

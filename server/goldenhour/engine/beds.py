@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from .dispatch import mins
 from .errors import Conflict
 from .graph import AMBULANCE
-from .models import Ask, AskStatus, Cap, Case, Severity
+from .models import Ask, AskStatus, Cap, Case, CaseStatus, Severity
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -26,7 +26,8 @@ class BedBroker:
          yes      hold the bed under that hospital's lock; done. The ambulance is routed there.
          no       a reason is required; it goes on the hospital's record; ask the next at once.
          silence  the timer marks it "no reply" on the record; ask the next.
-    4. Nobody left: the operator phones hospitals by hand.
+    4. Nobody left: the operator is told to phone hospitals, and the search starts again
+       every no_ambulance_retry_s (beds free up, a "no" may have been for that moment).
 
     A case has at most one open request, so there is no second hold to move or release.
     """
@@ -74,8 +75,11 @@ class BedBroker:
             if hid not in case.bed_declined:
                 break
         else:
-            case.log(now, "No hospital said yes · operator to phone hospitals")
+            wait = e.cfg.no_ambulance_retry_s
+            case.log(now, f"No hospital said yes · operator to phone hospitals · asking again in {round(wait)} s")
             e.report("hospital", None, case.id, "no bed found")
+            e.cancel(case.bed_timer)
+            case.bed_timer = e.after(wait, case.id, self._retry, case.bed_seq)
             return
         h = e.hospitals[hid]
         timeout = e.cfg.hospital_reply_timeout_s
@@ -136,6 +140,20 @@ class BedBroker:
         if case.onboard:
             e.start_hospital_leg(case)
 
+    def _retry(self, case: Case, seq: int) -> None:
+        """Timer: every hospital said no or stayed silent a while ago. Ask them all again,
+        unless something happened meanwhile (a bed found, a new search, the case closed)."""
+        if case.closed or case.hospital_id or seq != case.bed_seq or case.pending_ask() is not None:
+            return
+        e = self.e
+        case.bed_timer = None
+        case.bed_declined.clear()
+        origin = None
+        if case.onboard and case.ambulance_id:
+            origin = e.graph.snap(e.fleet[case.ambulance_id].pos)
+        case.log(e.clock(), "Asking hospitals again")
+        self.start(case, origin=origin)
+
     def timed_out(self, case: Case, seq: int) -> None:
         """Timer: the hospital asked in request `seq` did not answer in time."""
         if seq != case.bed_seq or case.hospital_id:
@@ -157,6 +175,8 @@ class BedBroker:
 
     def rebook(self, case: Case) -> None:
         """The crew asked for another hospital, or the patient now needs more."""
+        if case.closed:
+            raise Conflict("This case is closed: the patient has been handed over")
         e = self.e
         now = e.clock()
         old = case.hospital_id
@@ -167,6 +187,9 @@ class BedBroker:
                 if a.hospital_id == old and a.status is AskStatus.HELD:
                     a.status, a.reason = AskStatus.RELEASED, "Crew asked for another hospital"
             case.hospital_id, case.route_hospital, case.eta_hospital_s = None, (), None
+            if case.status is CaseStatus.TO_HOSPITAL:
+                # no bed to drive to until the next yes, which routes from where it is then
+                case.status = CaseStatus.ON_SCENE
             e.publish_hospital(e.hospitals[old])
         elif (open_ask := case.pending_ask()) is not None:
             open_ask.status, open_ask.reason, open_ask.answered_at = AskStatus.RELEASED, "Asking again", now
@@ -180,6 +203,8 @@ class BedBroker:
 
     def escalate(self, case: Case) -> None:
         """A bystander tapped "Getting worse"."""
+        if case.closed:
+            raise Conflict("This case is closed: the patient is at the hospital")
         e = self.e
         now = e.clock()
         if case.severity is Severity.CRITICAL:

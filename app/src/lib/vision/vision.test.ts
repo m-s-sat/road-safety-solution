@@ -48,6 +48,47 @@ describe('crash rule on the simulated camera', () => {
     expect(alert!.score).toBeGreaterThan(0.5);
   });
 
+  it('alerts when Stage is pressed right after "Clear the road"', () => {
+    // Clearing re-deals the cars; a staged pair used to start already touching (wrong edge
+    // checked), so the hit landed before the tracker had any speed and no alert ever came.
+    const missed: string[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const before of [3, 7.3, 12.9]) {
+        for (const delay of [0, 0.05]) {
+          const sim = new SimTraffic(seed);
+          const tracker = new Tracker();
+          const rule = new CrashRule();
+          const dt = 1 / 60;
+          let t = 0;
+          let nextDetect = 0;
+          let alert: CameraAlert | null = null;
+          const run = (until: number) => {
+            while (t < until && !alert) {
+              sim.step(dt);
+              t += dt;
+              if (t >= nextDetect) {
+                nextDetect += 0.1;
+                alert = rule.update(tracker.update(sim.detections(), t), t);
+              }
+            }
+          };
+          run(before);
+          tracker.reset(); // what "Clear the road" does
+          rule.reset();
+          sim.reset();
+          alert = null;
+          run(before + delay);
+          const at = t;
+          // like the screen: if there is no clean spot this instant, try again every 0.25 s
+          while (!sim.stageCrash() && !sim.crashed && t < at + 5) run(t + 0.25);
+          run(at + 15);
+          if (!alert) missed.push(`seed ${seed}, ${before} s, +${delay} s`);
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
   it.each([1, 7, 42, 99, 123, 2024])('stays quiet in normal traffic for five minutes (seed %i)', (seed) => {
     expect(watch(seed, 300)).toBeNull();
   });

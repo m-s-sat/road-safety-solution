@@ -6,7 +6,7 @@ import { CaseKind } from '@/components/sim/SimControls';
 import { LiveMap } from '@/components/map/LiveMap';
 import { AmbulanceLayer, CaseLayer, GateLayer, HospitalLayer, RoadLayer, RoadworksLayer, RouteLine } from '@/components/map/layers';
 import { Button, Chip, Empty, Notice, Pill, Ring, Toggle } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, errorText } from '@/lib/api';
 import { cx } from '@/lib/cx';
 import { AMB_STATUS, CAP_LABEL, CASE_STATUS, SEVERITY, dist, mins, mmss, where } from '@/lib/format';
 import { useNow, useStoredFlag } from '@/lib/hooks';
@@ -17,13 +17,16 @@ import { box, boxTitle, chips, mapFrame, pair, row, small, smallBase, spreadWrap
 const DECLINE = ['Already on a job', 'Vehicle problem', 'Crew not ready', 'Out of fuel'];
 const NOTES = ['Unconscious', 'Heavy bleeding', 'Head injury', 'Spine injury suspected', 'Leg fracture', 'Breathing trouble', 'Oxygen given', 'Collar on'];
 
-/** The ambulance phone: 60-second job offer, then the route to the crash and to the held bed. */
+/** The ambulance phone: a job offer with a short time to accept, then the route to the crash and to the held bed. */
 export function DriverScreen({ initialId }: { initialId: string }) {
   const live = useLive();
   const now = useNow(500) + live.offset;
   const [aid, setAid] = useState(initialId);
   const amb = live.ambulances[aid];
   const [error, setError] = useState<string | null>(null);
+  // one button press at a time: a double tap must not send Accept or Arrived twice
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   const { offer, job } = useMemo(() => {
     let offer: { c: Case; o: Offer } | null = null;
@@ -36,12 +39,25 @@ export function DriverScreen({ initialId }: { initialId: string }) {
     return { offer, job };
   }, [live.cases, aid]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  /** Runs a button's request and shows why it failed. `once`: ignored while another is running. True if it went through. */
+  const run: Run = async (fn, once = true) => {
+    if (once) {
+      if (busyRef.current) return false;
+      busyRef.current = true;
+      setBusy(true);
+    }
     setError(null);
     try {
       await fn();
+      return true;
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No network. Try again.');
+      setError(errorText(e));
+      return false;
+    } finally {
+      if (once) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -69,18 +85,27 @@ export function DriverScreen({ initialId }: { initialId: string }) {
         <Notice tone="violet">{aid} is a simulated driver and answers by itself. Pick {live.manual.ambulance} to answer from this phone.</Notice>
       ) : (
         <Notice tone="green">
-          {aid} is the team&apos;s ambulance: you answer <b>live test</b> cases. On simulated cases the simulator answers for you.
+          {aid} is the team&apos;s ambulance: you answer <b>live test</b> cases. On real cases (reports, ride mode, cameras) the simulator
+          answers if you have not after about 20 s (not while this phone shares GPS); on simulated cases it answers at once.
         </Notice>
       )}
 
       {offer && !job ? (
-        <OfferCard c={offer.c} o={offer.o} now={now} onReply={(accept, reason) => run(() => api.ambulanceReply(aid, offer.c.id, accept, reason))} />
+        // keyed: a new offer starts with the buttons, not with an earlier offer's "Why?"
+        <OfferCard
+          key={offer.c.id}
+          c={offer.c}
+          o={offer.o}
+          now={now}
+          busy={busy}
+          onReply={(accept, reason) => void run(() => api.ambulanceReply(aid, offer.c.id, accept, reason))}
+        />
       ) : job ? (
-        <JobCard c={job} aid={aid} run={run} />
+        <JobCard key={job.id} c={job} aid={aid} run={run} busy={busy} />
       ) : (
         <Empty icon="➜">
           {amb ? `${AMB_STATUS[amb.status]} · waiting for a job.` : 'Loading…'}
-          <br />A job offer appears here with a 60-second ring.
+          <br />A job offer appears here with a {live.rules?.ambulance_accept_s ?? 60}-second ring.
         </Empty>
       )}
 
@@ -91,7 +116,21 @@ export function DriverScreen({ initialId }: { initialId: string }) {
   );
 }
 
-function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onReply: (accept: boolean, reason?: string) => void }) {
+type Run = (fn: () => Promise<unknown>, once?: boolean) => Promise<boolean>;
+
+function OfferCard({
+  c,
+  o,
+  now,
+  busy,
+  onReply,
+}: {
+  c: Case;
+  o: Offer;
+  now: number;
+  busy: boolean;
+  onReply: (accept: boolean, reason?: string) => void;
+}) {
   const [declining, setDeclining] = useState(false);
   const left = o.deadline - now;
   const sev = SEVERITY[c.severity];
@@ -113,11 +152,11 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
       </div>
       {!declining ? (
         <div className={pair}>
-          <Button variant="outlineRed" size="lg" className={wrapText} onClick={() => setDeclining(true)}>
+          <Button variant="outlineRed" size="lg" className={wrapText} onClick={() => setDeclining(true)} disabled={busy}>
             Decline
           </Button>
-          <Button variant="green" size="lg" className={wrapText} onClick={() => onReply(true)}>
-            Accept
+          <Button variant="green" size="lg" className={wrapText} onClick={() => onReply(true)} disabled={busy}>
+            {busy ? 'Sending…' : 'Accept'}
           </Button>
         </div>
       ) : (
@@ -125,7 +164,7 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
           <p className={small}>Why? It goes to the operator.</p>
           <div className={cx(chips, 'justify-center')}>
             {DECLINE.map((r) => (
-              <Chip key={r} onClick={() => onReply(false, r)}>
+              <Chip key={r} onClick={() => !busy && onReply(false, r)}>
                 {r}
               </Chip>
             ))}
@@ -139,7 +178,7 @@ function OfferCard({ c, o, now, onReply }: { c: Case; o: Offer; now: number; onR
   );
 }
 
-function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+function JobCard({ c, aid, run, busy }: { c: Case; aid: string; run: Run; busy: boolean }) {
   const live = useLive();
   const now = useNow(1000) + live.offset;
   const amb = live.ambulances[aid];
@@ -154,9 +193,32 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
   const fit = useMemo<LatLon[]>(() => (amb && target ? [amb.pos, target] : []), [c.status, aid, Boolean(amb), target?.[0]]); // eslint-disable-line react-hooks/exhaustive-deps
   const hospitals = useMemo(() => Object.values(live.hospitals).filter((h) => h.id === c.hospital_id || h.id === c.skipped?.id), [live.hospitals, c.hospital_id, c.skipped?.id]);
 
+  // Notes as this phone last set them, until the server's copy catches up. Two quick taps
+  // must build on each other: from c.notes the second tap would undo the first.
+  const mine = useRef<string[] | null>(null);
+  const [, redraw] = useState(0);
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    if (mine.current && sameNotes(mine.current, c.notes)) {
+      mine.current = null;
+      redraw((x) => x + 1);
+    }
+  }, [c.notes]);
+  const notes = mine.current ?? c.notes;
+
   function toggleNote(n: string) {
-    const next = c.notes.includes(n) ? c.notes.filter((x) => x !== n) : [...c.notes, n];
-    void run(() => api.notes(c.id, next));
+    const next = notes.includes(n) ? notes.filter((x) => x !== n) : [...notes, n];
+    mine.current = next;
+    redraw((x) => x + 1);
+    // one at a time, in tap order, so the last tap is the one the server keeps
+    sending.current = sending.current.then(() =>
+      run(() => api.notes(c.id, next), false).then((ok) => {
+        if (!ok && mine.current === next) {
+          mine.current = null; // show what the server has
+          redraw((x) => x + 1);
+        }
+      }),
+    );
   }
 
   return (
@@ -206,33 +268,53 @@ function JobCard({ c, aid, run }: { c: Case; aid: string; run: (fn: () => Promis
         {amb && <AmbulanceLayer ambulances={[amb]} highlight={aid} routes={false} />}
       </LiveMap>
 
-      {!toHospital ? (
-        <Button variant="cyan" size="lg" block className={wrapText} onClick={() => run(() => api.onboard(c.id))} disabled={c.onboard}>
-          {c.hospital_id ? 'Patient on board · go to hospital' : 'Patient on board'}
-        </Button>
-      ) : (
+      {!toHospital && (
         <>
-          <div className={box}>
-            <span className={boxTitle}>Crew notes · sent to the hospital</span>
-            <div className={chips}>
-              {NOTES.map((n) => (
-                <Chip key={n} on={c.notes.includes(n)} onClick={() => toggleNote(n)}>
-                  {n}
-                </Chip>
-              ))}
-            </div>
-          </div>
-          <Button variant="green" size="lg" block className={wrapText} onClick={() => run(() => api.arrived(c.id))}>
-            Arrived · hand over
+          <Button
+            variant="cyan"
+            size="lg"
+            block
+            className={wrapText}
+            onClick={() => void run(() => api.onboard(c.id))}
+            disabled={busy || c.onboard || c.status !== 'on_scene'}
+          >
+            {c.hospital_id ? 'Patient on board · go to hospital' : 'Patient on board'}
           </Button>
-          <Button variant="outlineRed" className={cx(tap, wrapText)} onClick={() => run(() => api.rebook(c.id))}>
-            Need another hospital
-          </Button>
+          {c.status === 'en_route' && <p className={small}>Opens when the ambulance reaches the crash.</p>}
         </>
       )}
-      {c.onboard && !c.hospital_id && <Notice tone="amber">Still looking for a bed. The route appears as soon as a hospital says yes.</Notice>}
+      {c.onboard && !c.hospital_id && (
+        <Notice tone="amber">Waiting for a bed: hospitals are being asked one at a time (the search repeats every 30 s). The route appears here with the first yes.</Notice>
+      )}
+      {(toHospital || c.onboard) && (
+        <div className={box}>
+          <span className={boxTitle}>Crew notes · sent to the hospital</span>
+          <div className={chips}>
+            {NOTES.map((n) => (
+              <Chip key={n} on={notes.includes(n)} onClick={() => toggleNote(n)}>
+                {n}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+      {toHospital && (
+        <Button variant="green" size="lg" block className={wrapText} onClick={() => void run(() => api.arrived(c.id))} disabled={busy}>
+          Arrived · hand over
+        </Button>
+      )}
+      {/* a held bed can be given up at the scene or on the way: the search starts again from here */}
+      {c.hospital_id && (
+        <Button variant="outlineRed" className={cx(tap, wrapText)} onClick={() => void run(() => api.rebook(c.id))} disabled={busy}>
+          Need another hospital
+        </Button>
+      )}
     </div>
   );
+}
+
+function sameNotes(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((x) => b.includes(x));
 }
 
 /**

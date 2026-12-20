@@ -3,13 +3,17 @@
 Runs on its own thread. Everything it changes goes through the same engine calls a real
 phone would use, so the demo exercises the real code paths.
 
-Two kinds of case:
+Three kinds of case:
   simulated   made by the simulator (button or autopilot). The simulator plays everyone:
               every driver, every hospital desk, and people nearby who choose to help.
-  live test   made by a real person (a phone report, ride mode, a camera the operator
-              confirmed, or "Start a live test case"). The team plays AMB-12 (driver phone)
+  live test   made with "Start a live test case". The team plays AMB-12 (driver phone)
               and the Medical College Hospital desk; the simulator fills in only for the
               other ambulances and hospitals, and still sends a few simulated helpers.
+  real        made by a real person (a phone report, ride mode, a camera the operator
+              confirmed). Anyone can make one on the public demo, often with nobody at the
+              team's phones, so the simulator stands in for AMB-12 and the hospital desk
+              too, but only after TEAM_GRACE_S: a team member holding that phone can still
+              answer first. While AMB-12's phone shares GPS, a person is in it: no stand-in.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ HOSPITAL_DECLINE_REASONS = ("CT not working", "No surgeon on duty", "No ICU bed"
 SIM_PHONE = "sim-phone-"
 MAX_HELPER_ROAD_M = 3000.0  # a simulated person goes only if the scene is this close by road
 SPEEDS = (1.0, 2.0, 4.0, 8.0)
+TEAM_GRACE_S = 20.0  # on a real case, how long the team's own phones get to answer first
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +48,7 @@ class Autopilot:
     on: bool = False
     every_s: float = 45.0  # a new simulated crash this often (real seconds)
     speed: float = 4.0  # how much faster than real life vehicles and helpers move
-    max_open: int = 3  # no new crash while this many are still open
+    max_open: int = 3  # no new crash while this many simulated cases are still open
     next_at: float | None = None  # server time of the next crash
     made: int = 0  # crashes the autopilot has made
 
@@ -129,7 +134,8 @@ class Simulator:
         if not ap.on or ap.next_at is None or now < ap.next_at:
             return None
         made = None
-        if self.e.open_cases() < ap.max_open:
+        # only its own cases count: real reports on the public demo must not stop it
+        if self.e.open_cases(sim_only=True) < ap.max_open:
             made = self.random_crash()
         with self._ap_lock:
             cur = self.autopilot
@@ -143,17 +149,31 @@ class Simulator:
         """Whether the simulator answers for this ambulance or hospital on this case."""
         return self.e.cfg.sim_auto_respond and (unit.auto or case.sim)
 
+    def grace(self, case: Case, unit: Ambulance | Hospital) -> float | None:
+        """Extra wait before the simulator answers: 0 for the units it always plays, the
+        team's head start for a team unit on a real case, None when only a person may answer
+        (a live test case, or AMB-12 while its phone shares GPS)."""
+        if not self.e.cfg.sim_auto_respond:
+            return None
+        if self.plays(case, unit):
+            return 0.0
+        if case.source == "live_test" or getattr(unit, "gps_live", False):
+            return None
+        return TEAM_GRACE_S * self.e.cfg.sim_reply_scale
+
     def on_offer(self, case: Case, amb: Ambulance) -> None:
-        if not self.plays(case, amb):
+        wait = self.grace(case, amb)
+        if wait is None:
             return
         with self._rng_lock:
             delay = self._rng.uniform(4, 14) * self.e.cfg.sim_reply_scale
-            accept = self._rng.random() < 0.8
+            accept = wait > 0 or self._rng.random() < 0.8  # standing in for the team: accept
             reason = self._rng.choice(AMBULANCE_DECLINE_REASONS)
-        self.e.after(delay, case.id, self.e.dispatcher.respond, amb.id, accept, None if accept else reason)
+        self.e.after(wait + delay, case.id, self.e.dispatcher.respond, amb.id, accept, None if accept else reason)
 
     def on_ask(self, case: Case, h: Hospital) -> None:
-        if not self.plays(case, h):
+        wait = self.grace(case, h)
+        if wait is None:
             return
         with self._rng_lock:
             delay = self._rng.uniform(6, 40) * self.e.cfg.sim_reply_scale
@@ -162,11 +182,13 @@ class Simulator:
         accept = h.beds_free > 0 and roll < 0.75
         if not accept and h.beds_free <= 0:
             reason = "Full: no bed free"
-        self.e.after(delay, case.id, self.e.beds.respond, h.id, accept, None if accept else reason)
+        self.e.after(wait + delay, case.id, self.e.beds.respond, h.id, accept, None if accept else reason)
 
     def on_scene(self, case: Case, amb: Ambulance) -> None:
-        if self.plays(case, amb):
-            self.e.after(self.e.cfg.sim_scene_s / self.speed, case.id, self.e.onboard_step)
+        # pressing "patient on board" twice is harmless, so a team member can still press first
+        wait = self.grace(case, amb)
+        if wait is not None:
+            self.e.after(wait + self.e.cfg.sim_scene_s / self.speed, case.id, self.e.onboard_step)
 
     # ---- simulated people nearby ------------------------------------------------------
     def on_alert(self, case: Case, device_ids: list[str]) -> None:

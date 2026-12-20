@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button, Card, Empty, Notice, Pill, Ring } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { CAP_LABEL } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
@@ -39,7 +39,7 @@ export function HospitalScreen({ initialId }: { initialId: string }) {
         <header className="flex animate-rise flex-wrap items-end justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
             <p className="mb-1.5 font-mono text-xs leading-[normal] font-semibold tracking-[0.08em] text-green uppercase">
-              Hospital desk {h?.auto ? '· simulated: answers by itself' : '· the team’s desk: you answer live test cases'}
+              Hospital desk {h?.auto ? '· simulated: answers by itself' : '· the team’s desk: you answer live test cases (on real ones the simulator steps in after about 20 s)'}
             </p>
             <h1 className="text-[26px] leading-tight sm:text-[32px]">{h?.name ?? 'Hospital'}</h1>
           </div>
@@ -88,10 +88,14 @@ export function HospitalScreen({ initialId }: { initialId: string }) {
 
 function BedsBoard({ h }: { h: Hospital }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   async function set(free: number) {
     setBusy(true);
+    setError(null);
     try {
       await api.setBeds(h.id, Math.max(0, Math.min(h.beds_total, free)), h.beds_total);
+    } catch (e) {
+      setError(errorText(e, 'Could not change the bed count'));
     } finally {
       setBusy(false);
     }
@@ -117,6 +121,11 @@ function BedsBoard({ h }: { h: Hospital }) {
             </Button>
           </div>
         </div>
+        {error && (
+          <div className="mt-3">
+            <Notice tone="red">{error}</Notice>
+          </div>
+        )}
         <div className="mt-3.5 flex flex-wrap gap-1.5">
           {ALL_CAPS.map((c) => (
             <Pill key={c} tone={h.caps.includes(c) ? 'green' : 'muted'}>

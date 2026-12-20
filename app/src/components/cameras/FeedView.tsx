@@ -73,7 +73,17 @@ export function FeedView({
   }, [resetKey, cb]);
 
   useEffect(() => {
-    if (stageKey > 0) sim.current?.stageCrash();
+    if (stageKey === 0) return;
+    // no clean spot in the lane this instant (rare): try again as the traffic moves on
+    let tries = 0;
+    let id: ReturnType<typeof setTimeout> | undefined;
+    const attempt = () => {
+      const s = sim.current;
+      if (!s || s.stageCrash() || s.crashed || ++tries >= 20) return;
+      id = setTimeout(attempt, 250);
+    };
+    attempt();
+    return () => clearTimeout(id);
   }, [stageKey]);
 
   useEffect(() => {

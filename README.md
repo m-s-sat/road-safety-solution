@@ -33,13 +33,13 @@ A crash is reported (by a person, by SMS, or by the phone's crash detector). The
 Phone screens: `/report`, `/check` (ride mode), `/alert`, `/driver`. The demo pages show them
 inside phone frames; **Open ↗** opens the real screen in a tab or on a phone.
 
-## Simulated and live test cases
+## Simulated, live test and real cases
 
-Every case carries a tag: **◆ SIMULATED** or **● LIVE TEST**.
+Every case carries a tag: **◆ SIMULATED**, **● LIVE TEST** or **REAL**.
 
 - **Autopilot** (top bar, or the bar on `/demo`): starts a simulated crash every 30, 45 or 90 s,
   from mixed sources (a person's report, a rider's phone that felt a crash, a highway camera),
-  with at most 3 open at once. Simulated drivers accept or decline, simulated hospital desks say
+  with at most 3 simulated cases open at once (real cases do not hold it up). Simulated drivers accept or decline, simulated hospital desks say
   yes or full, and a few simulated people nearby tap "I'm going" and are seen moving to the
   scene. Speed 1×–8× makes the ambulances drive faster on screen. **One simulated crash** starts
   just one.
@@ -47,13 +47,17 @@ Every case carries a tag: **◆ SIMULATED** or **● LIVE TEST**.
   team to play. Nothing answers by itself for the team's roles:
   - **AMB-12's phone** (`/driver?id=AMB-12`): accept the job in 60 s, then **Patient on board**
     and **Arrived · hand over**.
-  - **Medical College Hospital's desk** (`/hospital?id=H-MCH`): accept the bed request in 2 minutes.
+  - **Medical College Hospital's desk** (`/hospital?id=H-MCH`): accept the bed request in 90 s.
   - **A person nearby** (`/alert?case=…`): tap **I'm going** (optional).
 
   The crash is placed where AMB-12 is the fastest free ambulance and Medical College Hospital is
   the nearest hospital that can treat it, so both team roles are asked first. Other ambulances
   and hospitals still answer by themselves if the team misses a window, as in real life. The
   **Live test · your steps** card on `/demo` shows what is waiting on whom.
+- **Real case** (a phone report on `/report`, ride mode on `/check`, a camera alert an operator
+  confirmed on `/cameras`, or an SMS): anyone can make one on the public demo, often with nobody
+  at the team's phones. AMB-12's phone and the hospital desk get 20 s to answer first; after
+  that the simulator answers for them, so the case never stalls.
 
 API: `POST /api/live-test` starts a live test case; `GET` / `POST /api/sim/autopilot` reads or
 changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).

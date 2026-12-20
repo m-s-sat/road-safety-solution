@@ -9,7 +9,7 @@ import { AmbulanceLayer, CaseLayer, HospitalLayer, RoadLayer, RoadworksLayer, Ro
 import { PhoneFrame } from '@/components/sim/PhoneFrame';
 import { CaseKind, LiveTestButton } from '@/components/sim/SimControls';
 import { Button, Card, Notice, Pill } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { cx } from '@/lib/cx';
 import { AMB_STATUS, clock, dist, mmss, OFFER_STATUS, type Tone } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
@@ -29,6 +29,12 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
   const live = useLive();
   const now = useNow(500) + live.offset;
   const [selId, setSelId] = useState<string | null>(initialId ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const acceptS = live.rules?.ambulance_accept_s ?? 60;
+  const simulate = () => {
+    setError(null);
+    api.simulateCrash().catch((e: unknown) => setError(errorText(e)));
+  };
 
   const fleet = useMemo(
     () => Object.values(live.ambulances).sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.id.localeCompare(b.id)),
@@ -76,13 +82,14 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
           title="Ambulances"
           lead={
             <>
-              Every ambulance, its job and its route, with its driver&apos;s phone running live on the right. The fastest free one gets 60 seconds to accept,
-              then the next. <b>{live.manual.ambulance}</b> is the team&apos;s: in a live test case a person answers it.
+              Every ambulance, its job and its route, with its driver&apos;s phone running live on the right. The fastest free one gets {acceptS} seconds to
+              accept, then the next. <b>{live.manual.ambulance}</b> is the team&apos;s: in a live test case a person answers it; on a real case the simulator
+              answers for it if nobody does within 20 s.
             </>
           }
           actions={
             <>
-              <Button variant="ghost" onClick={() => api.simulateCrash().catch(() => undefined)} disabled={live.status !== 'live'}>
+              <Button variant="ghost" onClick={simulate} disabled={live.status !== 'live'}>
                 ⚡ Simulated crash
               </Button>
               <LiveTestButton />
@@ -90,10 +97,11 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
           }
         />
         {live.status === 'offline' && <Notice tone="red">The server is not reachable. Start it (see README). Retrying…</Notice>}
+        {error && <Notice tone="red">Could not make a simulated crash: {error}</Notice>}
 
         <Kpis>
           <Kpi label="Free" value={count((a) => a.status === 'available')} meta={`${count((a) => a.status === 'available' && a.leg === 'base')} driving back to base`} tone="muted" />
-          <Kpi label="Job offered" value={count((a) => a.status === 'offered')} meta="60 s to accept" tone="amber" />
+          <Kpi label="Job offered" value={count((a) => a.status === 'offered')} meta={`${acceptS} s to accept`} tone="amber" />
           <Kpi label="To the crash" value={count((a) => a.status === 'to_scene')} tone="cyan" />
           <Kpi label="At the scene" value={count((a) => a.status === 'at_scene')} tone="red" />
           <Kpi label="To hospital" value={count((a) => a.status === 'to_hospital')} meta="bed already held" tone="green" />
@@ -188,7 +196,7 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
               height={600}
               caption={
                 sel && isMine(sel.id)
-                  ? 'The team’s ambulance. In a live test case nobody answers for it: tap Accept here or on a real phone.'
+                  ? 'The team’s ambulance. In a live test case nobody answers for it: tap Accept here or on a real phone. On a real case the simulator answers after 20 s.'
                   : 'A simulated driver answers this phone, a few seconds after the offer. It is the real driver screen.'
               }
             />
@@ -230,7 +238,7 @@ export function AmbulancesScreen({ initialId }: { initialId?: string }) {
                         </Pill>{' '}
                         {o.reason && <span className="muted">{o.reason}</span>}
                       </td>
-                      <td className="mono muted">{o.answered_at ? `${Math.round(o.answered_at - o.sent_at)} s` : o.status === 'expired' ? '60 s · no answer' : '–'}</td>
+                      <td className="mono muted">{o.answered_at ? `${Math.round(o.answered_at - o.sent_at)} s` : o.status === 'expired' ? `${Math.round(o.deadline - o.sent_at)} s · no answer` : '–'}</td>
                     </tr>
                   ))}
                 </tbody>

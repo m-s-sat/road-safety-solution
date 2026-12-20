@@ -39,6 +39,10 @@ export interface DetectorOptions {
   threshold: number;
   stillMs: number;
   stillBandG: number;
+  /** after the impact, the phone must have gone still by then, or it was not a crash */
+  giveUpMs: number;
+  /** riding on at this GPS speed after the impact: not a crash */
+  resumeKmh: number;
   windowSize: number;
 }
 
@@ -48,6 +52,8 @@ export const DEFAULTS: DetectorOptions = {
   threshold: 0.6,
   stillMs: 8000,
   stillBandG: 0.15,
+  giveUpMs: 15000,
+  resumeKmh: 10,
   windowSize: 128,
 };
 
@@ -59,6 +65,7 @@ export class CrashDetector {
   private speedAtImpact = 0;
   private score = 0;
   private stillSince = 0;
+  private impactAt = 0;
   private readonly buf: Float32Array;
   private head = 0;
 
@@ -78,6 +85,7 @@ export class CrashDetector {
 
   speed(kmh: number): void {
     this.speedKmh = kmh;
+    if (this.stage === 'still-check' && kmh > this.opts.resumeKmh) this.giveUp(); // riding on: a pothole
     if (this.stage === 'idle' && kmh >= this.opts.minSpeedKmh) this.stage = 'moving';
     if (this.stage === 'moving' && kmh < this.opts.minSpeedKmh / 2) this.stage = 'idle';
   }
@@ -95,6 +103,7 @@ export class CrashDetector {
           this.stage = 'impact';
           this.peakG = g;
           this.speedAtImpact = this.speedKmh;
+          this.impactAt = tMs;
         }
         break;
       case 'impact':
@@ -111,13 +120,20 @@ export class CrashDetector {
         break;
       case 'still-check':
         if (Math.abs(g - 1) > this.opts.stillBandG) this.stillSince = tMs;
-        else if (tMs - this.stillSince >= this.opts.stillMs) this.fire();
+        else if (tMs - this.stillSince >= this.opts.stillMs) {
+          this.fire();
+          break;
+        }
+        // never went still soon after the hit (riding on after a pothole): stop waiting, or
+        // any later quiet stretch would fire a false "Are you OK?"
+        if (tMs - this.impactAt > this.opts.giveUpMs) this.giveUp();
         break;
     }
   }
 
   /** Demo only: play a crash at the given speed without shaking a phone. */
   simulate(kmh = 62): void {
+    const before = this.speedKmh;
     this.speed(kmh);
     this.stage = 'moving';
     const t = performance.now();
@@ -125,6 +141,13 @@ export class CrashDetector {
     this.motion(0, 0, 9.81, t + 20);
     this.stillSince = t - this.opts.stillMs;
     this.motion(0, 0, 9.81, t + 40);
+    // the pretend speed must not stay: a real knock later would then count as "moving"
+    this.speedKmh = before;
+  }
+
+  private giveUp(): void {
+    this.stage = this.speedKmh >= this.opts.minSpeedKmh ? 'moving' : 'idle';
+    this.peakG = 0;
   }
 
   private fire(): void {

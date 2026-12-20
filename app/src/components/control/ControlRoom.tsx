@@ -19,7 +19,7 @@ import {
   type HospitalMark,
 } from '@/components/map/layers';
 import { Button, Card, Notice, Toggle } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { clock } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
 import { useLive } from '@/lib/live-store';
@@ -49,6 +49,7 @@ const legend =
 const legendItem = 'inline-flex items-center gap-1.5';
 const sw = 'inline-block size-3 rounded-full';
 
+/** This browser's hour: only a stand-in until the server says its slot (it runs on IST). */
 function slotNow(): Slot {
   const h = new Date().getHours();
   return h < 6 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'day' : 'eve';
@@ -71,12 +72,19 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // hotspots for the server's current time slot (IST), so a laptop in another time zone
+  // shows the same hotspots as the planning page
+  const slot = live.traffic?.slot ?? slotNow();
   useEffect(() => {
+    let stale = false;
     api
-      .planning(slotNow())
-      .then((p) => setHotspots(p.hotspots))
-      .catch(() => setHotspots([]));
-  }, [live.ready]);
+      .planning(slot)
+      .then((p) => !stale && setHotspots(p.hotspots))
+      .catch(() => !stale && setHotspots([]));
+    return () => {
+      stale = true;
+    };
+  }, [slot, live.ready]);
 
   const cases = useMemo(() => Object.values(live.cases).sort((a, b) => b.created_at - a.created_at), [live.cases]);
   const ambulances = useMemo(() => Object.values(live.ambulances), [live.ambulances]);
@@ -103,7 +111,7 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
       const c = await api.simulateCrash();
       setSelectedId(c.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not reach the server');
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -185,7 +193,7 @@ export function ControlRoom({ initialCase }: { initialCase?: string }) {
                 <i className={sw} style={{ background: 'var(--amber)' }} /> Helper who tapped “I&apos;m going”
               </span>
               <span className={legendItem}>
-                <i className={sw} style={{ border: '1.5px dashed #c9d3e6' }} /> 2 km alert area
+                <i className={sw} style={{ border: '1.5px dashed #c9d3e6' }} /> {(live.rules?.alert_radius_m ?? 2000) / 1000} km alert area
               </span>
               <span className={legendItem}>
                 <i className={sw} style={{ background: 'var(--violet)', borderRadius: 2, transform: 'rotate(45deg)', width: 9, height: 9 }} /> Median

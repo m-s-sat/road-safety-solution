@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from .engine import Engine
 
 SLOTS: dict[str, tuple[int, int]] = {"night": (0, 6), "morning": (6, 12), "day": (12, 18), "eve": (18, 24)}
-RULE = "An ambulance moves only if its home area can still be reached within 10 min."
+RULE = "An ambulance moves only if its home area can still be reached within {mins} min."
 
 
 def _bits_weight(mask: int, weights: list[float]) -> float:
@@ -161,6 +161,6 @@ class CoveragePlanner:
             "coverage_after": round(100 * _bits_weight(current, weights) / total),
             "moves": moves,
             "limit_min": round(limit / 60),
-            "rule": RULE,
+            "rule": RULE.format(mins=round(limit / 60)),
             "sim": True,
         }

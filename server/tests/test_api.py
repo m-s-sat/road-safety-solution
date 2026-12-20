@@ -5,13 +5,18 @@ from fastapi.testclient import TestClient
 from goldenhour.api.app import create_app
 from goldenhour.api.settings import Settings
 from goldenhour.engine import Engine, build_demo_world
+from goldenhour.engine.notify import SmsGateway, never_text
 
 from .conftest import FAST
 
 
+TEAM_PHONE = "+919000000001"  # a made-up number standing in for a team phone
+
+
 def make_client() -> TestClient:
     settings = Settings(_env_file=None, sms_webhook_token="t0k", sim_enabled=False)
-    return TestClient(create_app(settings, engine=Engine(FAST, build_demo_world(seed=7))))
+    engine = Engine(FAST, build_demo_world(seed=7), sms=SmsGateway(allowlist=[TEAM_PHONE]))
+    return TestClient(create_app(settings, engine=engine))
 
 
 def test_health_state_and_report() -> None:
@@ -48,13 +53,44 @@ def test_first_aid_cards_are_marked_draft_until_checked() -> None:
 
 
 def test_sms_webhook_needs_token_and_parses_km() -> None:
+    def sms(c: TestClient, text: str, sender: str = TEAM_PHONE) -> dict:
+        return c.post("/api/sms/inbound?token=t0k", json={"payload": {"message": text, "phoneNumber": sender}}).json()
+
     with make_client() as c:
         assert c.post("/api/sms/inbound", json={"message": "CRASH 342 N"}).status_code == 403
-        r = c.post("/api/sms/inbound?token=t0k", json={"event": "sms:received", "payload": {"message": "crash km 342 s"}})
-        assert r.json()["ok"] is True
-        r = c.post("/api/sms/inbound?token=t0k", json={"payload": {"message": "CRASH 16.59480,80.89882 N"}})
-        assert r.json()["ok"] is True
-        assert c.post("/api/sms/inbound?token=t0k", json={"message": "hello"}).json()["ok"] is False
+        assert c.post("/api/sms/inbound?token=bad", json={"message": "CRASH 342 N"}).status_code == 403
+        assert sms(c, "crash km 342 s")["ok"] is True
+        assert sms(c, "CRASH 16.59480,80.89882 N")["ok"] is True
+        south = sms(c, "CRASH 342 South, two cars")
+        assert south["ok"] is True and c.get(f"/api/cases/{south['case_id']}").json()["direction"] == "S"
+        assert sms(c, "hello")["ok"] is False
+        assert sms(c, "CRASH 342")["ok"] is False, "a km stone needs a direction"
+        assert sms(c, "no crash at 342 S")["ok"] is False
+        assert sms(c, "CRASH 342 N", sender="+919999999999")["ok"] is False, "only the team's phones"
+        bad = c.post("/api/sms/inbound?token=t0k", json={"payload": "CRASH 342 N"})
+        assert bad.status_code == 200 and bad.json()["ok"] is False
+
+
+def test_sms_never_goes_to_emergency_numbers() -> None:
+    for n in ("112", "108", "1033", "+91 112", "100"):
+        assert never_text(n), n
+    assert not never_text(TEAM_PHONE)
+    gw = SmsGateway(allowlist=["112", "108", TEAM_PHONE])
+    assert gw.send(["112", "108"], "test") == []
+
+
+def test_resent_report_opens_one_case_and_device_ids_are_checked() -> None:
+    with make_client() as c:
+        lat, lon = c.get("/api/state").json()["road"]["N"][100]
+        body = {"lat": lat, "lon": lon, "direction": "N", "client_id": "phone-report-0001"}
+        first = c.post("/api/cases", json=body).json()
+        again = c.post("/api/cases", json=body).json()
+        assert first["id"] == again["id"]
+        assert c.post("/api/cases", json={**body, "client_id": "x"}).status_code == 422
+        sim_id = {"device_id": "sim-phone-001", "lat": lat, "lon": lon}
+        assert c.post("/api/devices", json=sim_id).status_code == 409
+        long_note = {"notes": ["x" * 5000]}
+        assert c.post(f"/api/cases/{first['id']}/notes", json=long_note).status_code == 422
 
 
 def test_websocket_sends_snapshot_then_updates() -> None:

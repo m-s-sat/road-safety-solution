@@ -105,8 +105,10 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
           lead={
             <>
               A crash is found, the fastest ambulance and a bed are booked at the same moment, people nearby get first aid. Watch it as a story below. Every
-              case says whether it is <CaseKind c={{ sim: true }} small /> (the simulator plays everyone) or a <CaseKind c={{ sim: false }} small /> (you play
-              the driver, the hospital desk and the bystander).
+              case says whether it is <CaseKind c={{ sim: true, source: 'simulated' }} small /> (the simulator plays everyone), a{' '}
+              <CaseKind c={{ sim: false, source: 'live_test' }} small /> (you play the driver, the hospital desk and the bystander) or{' '}
+              <CaseKind c={{ sim: false, source: 'report' }} small /> (from a phone report, ride mode or a camera; the simulator answers for the team&apos;s
+              ambulance and hospital if nobody does within 20 s).
             </>
           }
         />
@@ -260,10 +262,11 @@ export function DemoScreen({ initialCase }: { initialCase?: string }) {
               <Card title={<span className={cx(cardTone, 'tone-violet')}>Who is playing</span>}>
                 <ul className={d.points}>
                   <li>
-                    <b>Drivers:</b> simulated; each accepts or declines a few seconds after the offer (60 s limit).
+                    <b>Drivers:</b> simulated; each accepts or declines a few seconds after the offer ({live.rules?.ambulance_accept_s ?? 60} s limit).
                   </li>
                   <li>
-                    <b>Hospital desks:</b> simulated; each answers within the 2-minute window, or says it is full.
+                    <b>Hospital desks:</b> simulated; asked one at a time, nearest first, each answers within its{' '}
+                    {live.rules?.hospital_reply_s ?? 90} s to reply, or says it is full.
                   </li>
                   <li>
                     <b>People nearby:</b> {c.alerted} simulated phones alerted; a few choose to go and walk or ride there.

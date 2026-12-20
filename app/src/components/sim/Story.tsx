@@ -125,7 +125,7 @@ export function LiveTestGuide({ c, now }: { c: Case; now: number }) {
   } else if (c.hospital_id) {
     steps.push({ label: 'Bed held', who: 'Hospital desk', state: 'sim', detail: `${live.hospitals[c.hospital_id]?.name ?? c.hospital_id} held a bed (simulated desk)` });
   } else {
-    steps.push({ label: `Answer the bed request at ${hospName}`, who: 'Hospital desk', state: 'wait', detail: 'Asking the 3 nearest hospitals that can treat this patient…', href: `/hospital?id=${myHosp}`, cta: 'Open hospital desk' });
+    steps.push({ label: `Answer the bed request at ${hospName}`, who: 'Hospital desk', state: 'wait', detail: 'Asking the nearest hospitals that can treat this patient, one at a time…', href: `/hospital?id=${myHosp}`, cta: 'Open hospital desk' });
   }
   // 3. a person nearby
   steps.push(

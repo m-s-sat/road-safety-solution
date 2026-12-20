@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import re
 import time
 from typing import Annotated, Any
@@ -54,7 +55,8 @@ def state(e: EngineDep) -> dict[str, Any]:
 @router.post("/api/cases", status_code=201)
 def report_crash(body: CrashIn, e: EngineDep) -> dict[str, Any]:
     return e.report_crash(
-        body.lat, body.lon, direction=body.direction, answers=body.answers.model_dump(), source=body.source
+        body.lat, body.lon, direction=body.direction, answers=body.answers.model_dump(), source=body.source,
+        client_id=body.client_id,
     )
 
 
@@ -190,8 +192,13 @@ def live_test(body: LiveTestIn, e: EngineDep) -> dict[str, Any]:
     return e.live_test_case(body.km, body.direction)
 
 
-SMS_LATLON = re.compile(r"\bCRASH\s+(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*([NS])?", re.IGNORECASE)
-SMS_KM = re.compile(r"\bCRASH\s+(?:KM\s*)?(\d{3}(?:\.\d)?)\s*([NS])?\b", re.IGNORECASE)
+# the text must start with CRASH ("no crash at 342" is not a report); the direction may be
+# N/S, NB/SB or North/South, and a km stone has at most one decimal
+SMS_LATLON = re.compile(
+    r"^\s*CRASH\s+(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)(?:\s+([NS])(?:B|OUTH|ORTH)?\b)?", re.IGNORECASE
+)
+SMS_KM = re.compile(r"^\s*CRASH\s+(?:KM\s*)?(\d{3}(?:\.\d)?)\s+([NS])(?:B|OUTH|ORTH)?\b", re.IGNORECASE)
+MAX_LIVE_CLIENTS = 200  # screens connected at once; more are turned away (they retry)
 
 
 @router.post("/api/cameras/{camera_id}/crash", status_code=201)
@@ -209,22 +216,31 @@ async def sms_inbound(request: Request, token: str = "") -> dict[str, Any]:
     so the message text is looked for in a few common places.
     """
     settings: Settings = request.app.state.settings
-    if not settings.sms_webhook_token or token != settings.sms_webhook_token:
+    if not settings.sms_webhook_token or not hmac.compare_digest(token.encode(), settings.sms_webhook_token.encode()):
         raise HTTPException(403, "Bad webhook token")
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:
+        return {"ok": False, "reason": "Not JSON"}
     payload = body.get("payload", body) if isinstance(body, dict) else {}
-    text = str(payload.get("message") or payload.get("text") or "")
+    if not isinstance(payload, dict):
+        return {"ok": False, "reason": "Unknown payload"}
     e: Engine = request.app.state.engine
+    # only the team's own phones may open a case by text (the gateway number is public)
+    sender = str(payload.get("phoneNumber") or payload.get("sender") or payload.get("from") or "")
+    if sender not in e.sms.allowlist:
+        return {"ok": False, "reason": "Sender is not one of the team's test phones"}
+    text = str(payload.get("message") or payload.get("text") or "")
     if m := SMS_LATLON.search(text):
         lat, lon, side = float(m.group(1)), float(m.group(2)), (m.group(3) or "").upper() or None
     elif m := SMS_KM.search(text):
-        km, side = float(m.group(1)), (m.group(2) or "N").upper()
+        km, side = float(m.group(1)), m.group(2).upper()
         lo, hi = e.world.km_range
         if not lo <= km <= hi:
             return {"ok": False, "reason": f"km must be between {lo} and {hi}"}
         lat, lon = e.graph.pts[e.graph.node_at_km(km, side)]
     else:
-        return {"ok": False, "reason": "Send 'CRASH <lat>,<lon> <N|S>' or 'CRASH <km> <N|S>'"}
+        return {"ok": False, "reason": "Send 'CRASH <lat>,<lon> <N|S>' or 'CRASH <km> <N|S>' (direction needed with km)"}
     view = await run_in_threadpool(lambda: e.report_crash(lat, lon, direction=side, source="sms"))
     return {"ok": True, "case_id": view["id"]}
 
@@ -234,6 +250,9 @@ async def live(ws: WebSocket) -> None:
     hub: Hub = ws.app.state.hub
     e: Engine = ws.app.state.engine
     await ws.accept()
+    if hub.clients >= MAX_LIVE_CLIENTS:
+        await ws.close(code=1013)  # try again later
+        return
     q = hub.join()
 
     async def send(stop: anyio.CancelScope) -> None:

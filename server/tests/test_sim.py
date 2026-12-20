@@ -158,3 +158,26 @@ def test_gps_ends_by_itself_when_the_phone_goes_quiet(sim_engine: Engine, monkey
     e.ambulance_location("AMB-12", lat, lon)
     assert e.fleet["AMB-12"].gps_live is True
     wait_for(lambda: not e.fleet["AMB-12"].gps_live, timeout=3)
+
+
+def test_real_case_gets_the_team_units_answered_after_a_grace(sim_engine: Engine) -> None:
+    """A phone report or camera case on the public demo, with nobody at the team's phones:
+    the simulator answers for AMB-12 and the hospital desk, but only after TEAM_GRACE_S."""
+    e = sim_engine
+    km, side = e._live_test_spot()  # the spot where AMB-12 is the fastest unit
+    lat, lon = e.graph.pts[e.graph.node_at_km(km, side)]
+    c = e.report_crash(lat, lon, direction=side, source="report")
+    assert c["sim"] is False and c["offers"][0]["ambulance_id"] == "AMB-12"
+    done = wait_for(lambda: (x := case(e, c["id"]))["ambulance_id"] and x, timeout=5)
+    assert done["ambulance_id"] == "AMB-12", "stood in for the team's driver, not passed on"
+    assert done["offers"][0]["status"] == "accepted"
+
+
+def test_autopilot_ignores_real_cases(sim_engine: Engine) -> None:
+    e = sim_engine
+    for km in (330.0, 345.0, 360.0):
+        e.live_test_case(km, "N")  # three real cases nobody answers
+    assert e.open_cases() >= 3 and e.open_cases(sim_only=True) == 0
+    e.set_autopilot(on=True, every_s=10)
+    made = wait_for(lambda: e.sim is not None and e.sim.autopilot.made, timeout=5)
+    assert made >= 1

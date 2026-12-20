@@ -108,9 +108,18 @@ class AmbulanceDispatcher:
             case.ambulance_id = aid
             case.status = CaseStatus.EN_ROUTE
             case.mark("ambulance_accepted", now)
-            case.route_scene, case.eta_scene_s = offer.route, offer.eta_s
-            amb.start_leg(case.id, AmbStatus.TO_SCENE, Polyline(offer.route), "scene", offer.eta_s)
-            case.log(now, f"{aid} accepted · {mins(offer.eta_s)} to the scene")
+            # route again from where it is now: it may have moved (driving home) during the
+            # offer, and a road may have closed since the offer's route was made
+            points, eta = offer.route, offer.eta_s
+            try:
+                fresh = e.cached_route(e.graph.snap(amb.pos), case.node, AMBULANCE)
+            except ValueError:
+                fresh = None
+            if fresh is not None:
+                points, eta = (amb.pos, *fresh.points), fresh.seconds
+            case.route_scene, case.eta_scene_s = points, eta
+            amb.start_leg(case.id, AmbStatus.TO_SCENE, Polyline(points), "scene", eta)
+            case.log(now, f"{aid} accepted · {mins(eta)} to the scene")
         else:
             amb.withdraw(case.id)
             offer.status = OfferStatus.DECLINED

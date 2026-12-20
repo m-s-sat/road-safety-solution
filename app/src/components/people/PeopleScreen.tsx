@@ -9,7 +9,7 @@ import { AlertRing, AmbulanceLayer, CaseLayer, HelperLayer, PhonesLayer, RoadLay
 import { PhoneFrame } from '@/components/sim/PhoneFrame';
 import { CaseKind, LiveTestButton } from '@/components/sim/SimControls';
 import { Button, Card, Chip, Notice, Pill, Segmented } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { cx } from '@/lib/cx';
 import { ago, dist, mmss } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
@@ -26,6 +26,11 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
   const now = useNow(1000) + live.offset;
   const [selId, setSelId] = useState<string | null>(initialCase ?? null);
   const [screen, setScreen] = useState<Screen>('alert');
+  const [error, setError] = useState<string | null>(null);
+  const simulate = () => {
+    setError(null);
+    api.simulateCrash().catch((e: unknown) => setError(errorText(e)));
+  };
 
   const cases = useMemo(() => Object.values(live.cases).sort((a, b) => b.created_at - a.created_at), [live.cases]);
   const open = cases.filter((c) => c.status !== 'closed');
@@ -73,7 +78,7 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
           }
           actions={
             <>
-              <Button variant="ghost" onClick={() => api.simulateCrash().catch(() => undefined)} disabled={live.status !== 'live'}>
+              <Button variant="ghost" onClick={simulate} disabled={live.status !== 'live'}>
                 ⚡ Simulated crash
               </Button>
               <LiveTestButton />
@@ -81,6 +86,7 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
           }
         />
         {live.status === 'offline' && <Notice tone="red">The server is not reachable. Start it (see README). Retrying…</Notice>}
+        {error && <Notice tone="red">Could not make a simulated crash: {error}</Notice>}
 
         <Kpis>
           <Kpi label="Crashes reported by people" value={byPublic.length} meta="phone report · ride mode · SMS" tone="amber" />
@@ -162,7 +168,7 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
                 route)
               </span>
               <span>
-                <i className={d.sw} style={{ background: 'var(--amber)', boxShadow: '0 0 0 2px #fff' }} /> Real person (live test)
+                <i className={d.sw} style={{ background: 'var(--amber)', boxShadow: '0 0 0 2px #fff' }} /> Real person (tapped “I’m going”)
               </span>
               <span>
                 <i className={d.sw} style={{ background: 'var(--green)' }} /> Helper at the scene
@@ -192,7 +198,7 @@ export function PeopleScreen({ initialCase }: { initialCase?: string }) {
                     ? 'Spoken first aid, no reply needed. Tap “I’m going” to be a real helper: you get a route, and a white ring on the map.'
                     : 'Make a crash first: this phone then gets its alert.'
                   : screen === 'report'
-                    ? 'Report a crash: it opens a LIVE TEST case. Use real GPS or the demo spot.'
+                    ? 'Report a crash: it opens a REAL case (the simulator answers for the team after 20 s). Use real GPS or the demo spot.'
                     : 'Ride mode: the phone watches for a hard crash and asks “Are you OK?”.'
               }
             />

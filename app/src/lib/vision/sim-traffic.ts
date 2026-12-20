@@ -13,6 +13,9 @@ export const SIM_H = 540;
 const LANES = [235, 330, 425]; // lane centre lines (y)
 const ROAD_TOP = 185;
 const ROAD_BOTTOM = 475;
+/** a staged crash: the cars start at least this far apart, and the rear one at most MAX_GAP back */
+const MIN_GAP = 60;
+const MAX_GAP = 380;
 const COLORS = ['#d9dee8', '#8fa3c7', '#c0392b', '#2c3e50', '#f1c40f', '#7f8c8d', '#ecf0f1', '#16a085', '#34495e'];
 
 type Mode = 'drive' | 'brake' | 'ram' | 'crashed';
@@ -55,24 +58,54 @@ export class SimTraffic {
     for (let i = 0; i < 7; i++) this.spawn(80 + this.rand() * 760);
   }
 
-  /** Stage a rear-end crash in the middle lane: the front car stops hard, the next one hits it. */
-  stageCrash(): void {
-    if (this.crashed) return;
+  /**
+   * Stage a rear-end crash in the middle lane: the front car stops hard, the next one hits it.
+   *
+   * x is a car's left edge and traffic moves to the right, so the car behind is the one whose
+   * right edge (x + w) is left of the front car's x. The two must start apart: if they already
+   * touch, the hit lands before the tracker has measured any speed, the rule never sees "fast,
+   * then stopped", and no alert comes (Stage then stays locked until the road is cleared).
+   * False if there is no clean spot right now (rare); pressing again a moment later works.
+   */
+  stageCrash(): boolean {
+    if (this.crashed) return false;
     const lane = LANES[1];
-    const inLane = this.cars.filter((c) => Math.abs(c.y - lane) < 20 && c.mode === 'drive').sort((a, b) => a.x - b.x);
-    let front = inLane.find((c) => c.x > 380 && c.x < 620);
+    // anything on or moving into or out of the middle lane
+    const band = this.cars.filter((c) => Math.abs(c.y - lane) < 45 || Math.abs(c.ty - lane) < 45).sort((a, b) => a.x - b.x);
+    const steady = (c: Car) => c.mode === 'drive' && c.ty === lane && Math.abs(c.y - lane) < 2;
+    // nothing touching [x, x + w], and nothing in the MIN_GAP px behind it (the car that rams must start apart)
+    const roomy = (x: number, w: number, me?: Car) => !band.some((o) => o !== me && o.x < x + w && o.x + o.w > x - MIN_GAP);
+
+    let front = band.find((c) => steady(c) && c.x > 320 && c.x < 640 && roomy(c.x, c.w, c));
     if (!front) {
-      front = this.make(470, lane);
+      const car = this.make(0, lane);
+      for (let x = 400; x <= 600 && !front; x += 10) {
+        if (roomy(x, car.w)) {
+          car.x = x;
+          front = car;
+        }
+      }
+      if (!front) return false;
       this.cars.push(front);
     }
-    front.mode = 'brake';
-    let back = inLane.filter((c) => c.x < front!.x - front!.w).pop();
-    if (!back || front.x - (back.x + back.w) > 380) {
-      back = this.make(front.x - 330, lane);
+
+    // the nearest car behind it (nothing sits in between: the front has a clear margin)
+    const behind = band.filter((c) => c !== front && c.x + c.w < front.x).pop();
+    let back: Car | undefined;
+    if (behind && steady(behind) && front.x - (behind.x + behind.w) <= MAX_GAP) back = behind;
+    else if (!behind || front.x - (behind.x + behind.w) > MAX_GAP) {
+      back = this.make(0, lane);
+      back.x = front.x - 330; // right edge at least 140 px behind the front car, and clear of `behind`
       this.cars.push(back);
+    } else {
+      // the car right behind is changing lanes or braking: the ram would pass through it
+      if (!band.includes(front)) this.cars.pop(); // take back the front car made just now (never drawn)
+      return false;
     }
+    front.mode = 'brake';
     back.mode = 'ram';
     back.v = Math.max(back.v, 300);
+    return true;
   }
 
   step(dt: number): void {

@@ -43,7 +43,7 @@ export const DESK_LINKS: DeskLink[] = [
     href: '/hospital',
     label: 'Hospitals',
     who: 'Emergency desk',
-    note: '2-minute bed requests, incoming patients with crew notes, the honesty record.',
+    note: 'Bed requests with a reply timer, incoming patients with crew notes, the honesty record.',
     tone: 'green',
     icon: 'hospital',
   },

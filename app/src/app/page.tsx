@@ -46,8 +46,9 @@ export default function Home() {
             same moment.
           </h1>
           <p className="max-w-[720px] text-base leading-[1.6] text-muted sm:text-[17px]">
-            A crash is reported or detected. The fastest ambulance gets 60 seconds to accept; three capable hospitals get two minutes to hold a bed. People
-            nearby get spoken first aid, and only those who say they&apos;re going get a route.
+            A crash is reported or detected. The fastest ambulance is asked first and has a short time to accept; at the same moment the nearest hospital
+            that can treat the patient is asked to hold a bed, then the next one if it says no or does not answer in time. People nearby get spoken first
+            aid, and only those who say they&apos;re going get a route.
           </p>
           <div className="mt-1.5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link
@@ -108,7 +109,8 @@ export default function Home() {
         <EngineStats />
 
         <p className="animate-fade-in text-[12.5px] leading-[1.6] text-dim [animation-delay:500ms]">
-          Cases marked SIMULATED are made up and played by the simulator; LIVE TEST cases are started and answered by the team. Every hospital,
+          Cases marked SIMULATED are made up and played by the simulator; LIVE TEST cases are started and answered by the team; REAL cases come
+          from a phone report, ride mode or a camera. Every hospital,
           ambulance and phone is simulated. Map data © OpenStreetMap contributors. Severity uses fixed rules; first-aid cards are
           drafts until a doctor checks them.
         </p>

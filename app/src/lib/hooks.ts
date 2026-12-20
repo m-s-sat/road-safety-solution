@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { config } from './config';
+import { newId } from './id';
 import type { LatLon } from './types';
 
 /**
@@ -93,7 +94,7 @@ export function useDeviceId(): string {
   useEffect(() => {
     let v = localStorage.getItem('gh.device');
     if (!v) {
-      v = `dev-${crypto.randomUUID()}`;
+      v = `dev-${newId()}`;
       localStorage.setItem('gh.device', v);
     }
     setId(v);

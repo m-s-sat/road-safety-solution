@@ -6,7 +6,7 @@ import { LiveMap } from '@/components/map/LiveMap';
 import { AmbulanceLayer, GateLayer, HotspotLayer, RoadLayer } from '@/components/map/layers';
 import { Line, Marker } from '@/components/map/primitives';
 import { Card, Notice, Pill, Segmented } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, errorText } from '@/lib/api';
 import { mins } from '@/lib/format';
 import { useLive } from '@/lib/live-store';
 import type { Planning, Slot } from '@/lib/types';
@@ -56,7 +56,7 @@ export function PlanningScreen() {
     api
       .planning(slot)
       .then((r) => !stale && setPlan(r))
-      .catch((e: unknown) => !stale && setError(e instanceof Error ? e.message : 'Could not load the plan'));
+      .catch((e: unknown) => !stale && setError(errorText(e, 'Could not load the plan')));
     return () => {
       stale = true;
     };

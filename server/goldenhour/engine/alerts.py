@@ -9,6 +9,8 @@ from .geo import haversine_m
 from .graph import PUBLIC, Route
 from .models import Case, Helper, anon_id
 
+MAX_REAL_HELPERS = 20  # real people going to one crash; more are thanked and turned away
+
 if TYPE_CHECKING:
     from .engine import Engine
 
@@ -62,6 +64,8 @@ class NearbyAlerter:
         now = e.clock()
         helper = Helper(anon_id(device_id), pos, points, route.meters, route.seconds, now, sim=sim)
         first = helper.id not in case.helpers
+        if first and not sim and sum(not h.sim for h in case.helpers.values()) >= MAX_REAL_HELPERS:
+            raise Conflict("Enough people are already going to help. Thank you: please stay safe.")
         case.helpers[helper.id] = helper
         if sim and e.sim:
             # a simulated person moves along the route; the phone screens draw the movement
@@ -72,7 +76,7 @@ class NearbyAlerter:
         if first:
             who = "A simulated person nearby" if sim else "Someone nearby"
             case.log(now, f"{who} is going to help · {round(route.meters)} m by road")
-        return helper.view()
+        return helper.view(full=True)
 
     def route_for(self, pos: tuple[float, float], case: Case) -> Route | None:
         """Fastest road route for someone near the highway. They can join either carriageway
