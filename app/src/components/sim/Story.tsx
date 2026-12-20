@@ -6,6 +6,7 @@ import { RoleIcon } from '@/components/layout/RoleIcon';
 import { cx } from '@/lib/cx';
 import { mmss } from '@/lib/format';
 import { useLive } from '@/lib/live-store';
+import { useSessionId, withSession } from '@/lib/session';
 import { STORY, storyTimes } from '@/lib/sim';
 import type { Case } from '@/lib/types';
 
@@ -85,6 +86,7 @@ type Step = { label: string; who: string; state: 'done' | 'you' | 'sim' | 'wait'
  */
 export function LiveTestGuide({ c, now }: { c: Case; now: number }) {
   const live = useLive();
+  const sid = useSessionId(); // links open this same demo world, on this computer or a phone
   const myAmb = live.manual.ambulance;
   const myHosp = live.manual.hospital;
   const hospName = live.hospitals[myHosp]?.name ?? myHosp;
@@ -182,7 +184,7 @@ export function LiveTestGuide({ c, now }: { c: Case; now: number }) {
           </div>
           {st.href && st.state !== 'done' && (
             <Link
-              href={st.href}
+              href={withSession(st.href, sid)}
               target="_blank"
               className="col-start-2 inline-flex min-h-10 items-center justify-self-start rounded-[9px] bg-green px-2.5 py-[7px] text-xs font-bold whitespace-nowrap text-[#062015] hover:brightness-110 lg:min-h-0 @xs:col-start-auto"
             >

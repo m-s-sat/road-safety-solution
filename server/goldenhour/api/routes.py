@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from starlette.concurrency import run_in_threadpool
 
 from ..engine import Engine
-from .hub import DROP, Hub
+from .hub import DROP
 from .schemas import (
     AutopilotIn,
     BedsIn,
@@ -24,13 +24,30 @@ from .schemas import (
     ReplyIn,
     RoadworksIn,
 )
+from .sessions import PUBLIC, Session, Sessions, SessionsFull
 from .settings import Settings
 
 router = APIRouter()
 
 
-def get_engine(request: Request) -> Engine:
-    return request.app.state.engine
+def session_id(request: Request) -> str | None:
+    return request.headers.get("x-session") or request.query_params.get("s")
+
+
+def get_session(request: Request) -> Session:
+    """The caller's own demo world (see sessions.py). A sync dependency, so FastAPI runs it
+    on a worker thread: building a new world there does not block the event loop."""
+    try:
+        return request.app.state.sessions.get(session_id(request))
+    except SessionsFull as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def get_engine(session: SessionDep) -> Engine:
+    return session.engine
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -43,8 +60,13 @@ EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 @router.get("/health")
-def health(e: EngineDep, request: Request) -> dict[str, Any]:
-    return {**e.stats(), "live_clients": request.app.state.hub.clients}
+def health(request: Request) -> dict[str, Any]:
+    sessions: Sessions = request.app.state.sessions
+    if session_id(request) is None and sessions.isolate:
+        # the host's health check: answer without building a world for it
+        return {"ok": True, "sessions": sessions.stats()}
+    s = get_session(request)
+    return {**s.engine.stats(), "live_clients": s.hub.clients, "sessions": sessions.stats()}
 
 
 @router.get("/api/state")
@@ -225,7 +247,11 @@ async def sms_inbound(request: Request, token: str = "") -> dict[str, Any]:
     payload = body.get("payload", body) if isinstance(body, dict) else {}
     if not isinstance(payload, dict):
         return {"ok": False, "reason": "Unknown payload"}
-    e: Engine = request.app.state.engine
+    sessions: Sessions = request.app.state.sessions
+    try:
+        e: Engine = (await run_in_threadpool(sessions.get, settings.sms_session or PUBLIC)).engine
+    except SessionsFull:
+        return {"ok": False, "reason": "Server busy"}
     # only the team's own phones may open a case by text (the gateway number is public)
     sender = str(payload.get("phoneNumber") or payload.get("sender") or payload.get("from") or "")
     if sender not in e.sms.allowlist:
@@ -247,11 +273,16 @@ async def sms_inbound(request: Request, token: str = "") -> dict[str, Any]:
 
 @router.websocket("/ws")
 async def live(ws: WebSocket) -> None:
-    hub: Hub = ws.app.state.hub
-    e: Engine = ws.app.state.engine
+    sessions: Sessions = ws.app.state.sessions
     await ws.accept()
-    if hub.clients >= MAX_LIVE_CLIENTS:
+    try:
+        session = await run_in_threadpool(sessions.get, ws.query_params.get("s"))
+    except SessionsFull:
         await ws.close(code=1013)  # try again later
+        return
+    hub, e = session.hub, session.engine
+    if sessions.stats()["live_clients"] >= MAX_LIVE_CLIENTS:
+        await ws.close(code=1013)
         return
     q = hub.join()
 
@@ -281,3 +312,4 @@ async def live(ws: WebSocket) -> None:
         pass
     finally:
         hub.leave(q)
+        session.seen = time.monotonic()  # idle from now, not from when it connected

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { config } from './config';
+import { withSession } from './session';
 import type { Ambulance, Autopilot, Camera, Case, DeadZone, Gate, Hospital, LatLon, LiveMsg, Report, Rules, Snapshot, Traffic } from './types';
 
 export type ConnStatus = 'connecting' | 'live' | 'offline';
@@ -101,7 +102,7 @@ class LiveStore {
     if (this.state.status !== 'connecting') this.emit({ ...this.state, status: 'connecting' });
     let ws: WebSocket;
     try {
-      ws = new WebSocket(config.wsUrl);
+      ws = new WebSocket(withSession(config.wsUrl)); // this browser's own demo world
     } catch {
       // a bad address (say ws:// from an https page) throws here, and no close event follows
       this.emit({ ...this.state, status: 'offline' });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toneClass } from '@/components/dash/styles';
 import { cx } from '@/lib/cx';
+import { useSessionId, withSession } from '@/lib/session';
 
 /** Width the phone screens are designed for. Narrower frames show them scaled down. */
 const PHONE_W = 390;
@@ -27,6 +28,8 @@ export function PhoneFrame({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: PHONE_W, h: height - 16 });
+  // the frame shares this browser's demo world; "Open" carries its id, so it also works on a phone
+  const sid = useSessionId();
 
   useEffect(() => {
     const el = box.current;
@@ -46,7 +49,7 @@ export function PhoneFrame({
         </strong>
         {src && (
           <a
-            href={src}
+            href={withSession(src, sid)}
             target="_blank"
             rel="noreferrer"
             className="inline-flex min-h-10 shrink-0 items-center text-xs text-muted hover:text-text lg:min-h-0"

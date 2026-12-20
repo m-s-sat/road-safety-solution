@@ -72,6 +72,12 @@ class Settings(BaseSettings):
 
     case_log_path: str = "var/cases.jsonl"
 
+    # one private demo world per visitor (api/sessions.py)
+    isolate_sessions: bool = True
+    max_sessions: int = 25  # worlds running at once; about 2-10 MB each
+    session_idle_s: float = 1800.0  # a world nobody has looked at for this long is stopped
+    sms_session: str = ""  # whose world an SMS report opens a case in (empty: the shared one)
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

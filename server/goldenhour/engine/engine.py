@@ -72,6 +72,7 @@ class Engine:
         RankedLock.timeout_s = cfg.lock_timeout_s
         self.cfg = cfg
         self.world = world
+        self.session = ""  # short label of the visitor's private world (api/sessions.py), for logs
         self.graph = world.graph
         self.clock = clock
 
@@ -492,7 +493,8 @@ class Engine:
             self.after(BED_TURNOVER_S / self.sim.speed, case.id, self._discharge, h.id)
         if self.case_log:
             record = {
-                "id": case.id, "source": case.source, "severity": case.severity.value, "km": case.km,
+                "session": self.session, "id": case.id, "source": case.source, "severity": case.severity.value,
+                "km": case.km,
                 "ambulance": case.ambulance_id, "hospital": case.hospital_id,
                 "seconds": {k: round(v - case.created_at) for k, v in case.milestones.items()},
                 "offers": len(case.offers), "asks": len(case.asks), "helpers": len(case.helpers),

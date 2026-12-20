@@ -86,9 +86,12 @@ def never_text(number: str) -> bool:
 class CaseLog:
     """Append-only JSON-lines file of closed cases, for the response-time numbers."""
 
+    # leaf lock, shared by every instance: each visitor's world has its own log object, and
+    # all of them append to the same file
+    _lock = threading.Lock()
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
-        self._lock = threading.Lock()  # leaf lock: several I/O threads may write at once
 
     def write(self, record: dict[str, Any]) -> None:
         line = json.dumps(record, ensure_ascii=False)

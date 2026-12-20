@@ -1,4 +1,5 @@
 import { config } from './config';
+import { withSession } from './session';
 import type { Answers, Autopilot, Case, Direction, FirstAidCard, Health, Helper, Hospital, Planning, Severity, Slot, Traffic } from './types';
 
 export class ApiError extends Error {
@@ -37,7 +38,8 @@ function reason(data: unknown, res: Response): string {
 async function call<T>(path: string, body?: unknown, method?: 'DELETE'): Promise<T> {
   const t = timeout(TIMEOUT_MS);
   try {
-    const res = await fetch(config.apiUrl + path, {
+    // every call goes to this browser's own demo world on the server (lib/session.ts)
+    const res = await fetch(config.apiUrl + withSession(path), {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),

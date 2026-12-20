@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi.testclient import TestClient
 
 from goldenhour.api.app import create_app
@@ -180,3 +182,43 @@ def test_reply_window_must_be_one_to_two_minutes() -> None:
     for bad in (30, 200):
         with pytest.raises(ValidationError):
             Settings(_env_file=None, hospital_reply_timeout_s=bad)
+
+
+def isolated_client(**kw: Any) -> TestClient:
+    settings = Settings(_env_file=None, sim_enabled=False, case_log_path="", **kw)
+    return TestClient(create_app(settings))
+
+
+def test_each_visitor_gets_a_private_world() -> None:
+    a, b = {"x-session": "visitor-aaaa-1111"}, {"x-session": "visitor-bbbb-2222"}
+    with isolated_client() as c:
+        lat, lon = c.get("/api/state", headers=a).json()["road"]["N"][100]
+        case = c.post("/api/cases", json={"lat": lat, "lon": lon, "direction": "N"}, headers=a).json()
+        mine = c.get("/api/state", headers=a).json()
+        theirs = c.get("/api/state", headers=b).json()
+        assert [x["id"] for x in mine["cases"]] == [case["id"]]
+        assert theirs["cases"] == [], "another visitor must not see this case"
+        assert c.get(f"/api/cases/{case['id']}", headers=b).status_code == 404
+        busy = {x["id"] for x in mine["ambulances"] if x["status"] != "available"}
+        assert busy and all(x["status"] == "available" for x in theirs["ambulances"]), "own ambulances too"
+        # the live feed follows the same id (?s=), and a phone joins with the same link
+        with c.websocket_connect("/ws?s=visitor-aaaa-1111") as ws:
+            assert [x["id"] for x in ws.receive_json()["data"]["cases"]] == [case["id"]]
+        with c.websocket_connect("/ws?s=visitor-bbbb-2222") as ws:
+            assert ws.receive_json()["data"]["cases"] == []
+        # no id (or a bad one): the shared world, and the health check builds nothing
+        assert c.get("/api/state", headers={"x-session": "x"}).json()["cases"] == []
+        health = c.get("/health").json()
+        assert health["ok"] is True and health["sessions"]["running"] == 3
+
+
+def test_full_server_stops_the_oldest_idle_world() -> None:
+    with isolated_client(max_sessions=2) as c:
+        for sid in ("first-visitor-1", "second-visitor-2"):
+            assert c.get("/api/traffic", headers={"x-session": sid}).status_code == 200
+        lat, lon = c.get("/api/state", headers={"x-session": "first-visitor-1"}).json()["road"]["N"][100]
+        c.post("/api/cases", json={"lat": lat, "lon": lon}, headers={"x-session": "second-visitor-2"})
+        # a third visitor: the least recently used world nobody is watching makes room
+        assert c.get("/api/traffic", headers={"x-session": "third-visitor-3"}).status_code == 200
+        assert c.get("/health").json()["sessions"]["running"] == 2
+        assert c.get("/api/state", headers={"x-session": "second-visitor-2"}).json()["cases"], "kept"

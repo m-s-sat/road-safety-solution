@@ -10,6 +10,7 @@ import { ConnPill } from './ConnPill';
 import { DESK_LINKS, PHONE_LINKS } from './links';
 import { Logo } from './Logo';
 import { RoleIcon } from './RoleIcon';
+import { SessionShare } from './SessionShare';
 
 const NAV_H = 'h-16'; // 64px; the drawer starts right under it (top-16)
 
@@ -136,6 +137,7 @@ export function Navbar() {
                     </span>
                   </Link>
                 ))}
+                <SessionShare className="mt-1.5 w-[260px]" />
               </div>
             )}
           </div>
@@ -216,6 +218,7 @@ export function Navbar() {
                     </Link>
                   );
                 })}
+                <SessionShare className="mt-3" />
                 <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-line px-1 pt-3">
                   <AutopilotPill />
                   <SimBadge />

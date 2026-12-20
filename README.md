@@ -59,6 +59,14 @@ Every case carries a tag: **◆ SIMULATED**, **● LIVE TEST** or **REAL**.
   at the team's phones. AMB-12's phone and the hospital desk get 20 s to answer first; after
   that the simulator answers for them, so the case never stalls.
 
+**Private demos.** Every browser gets its own demo world on the server (its own ambulances,
+hospitals, cases and autopilot), so one visitor's crashes never show on another visitor's
+screens. The app keeps a random id in the browser and sends it with every call as `?s=…`. To
+play a role on a phone in the same demo, use **Phones ▾ → Copy phone link** and open that link
+on the phone. **Start over** gives the browser a new, empty demo. The server runs at most
+`MAX_SESSIONS` worlds (default 25) and stops one nobody has looked at for `SESSION_IDLE_S`
+(default 30 min). `ISOLATE_SESSIONS=false` goes back to one shared world.
+
 API: `POST /api/live-test` starts a live test case; `GET` / `POST /api/sim/autopilot` reads or
 changes the autopilot (`{"on": true, "every_s": 45, "speed": 4}`).
 
